@@ -32,6 +32,7 @@ Two developers: the project owner and Claude, with interns and freshers joining.
 - **2026-11-27: admin-issued password reset** (ADR-0036): `POST /users/:id/reset-password` (same reach rule as name / status) and, for an organization's admins, `POST /super-admin/organizations/:id/admins/:userId/reset-password`; the API generates a temporary password, shown once, never logged; the person must change it at the next login, their sessions end and a lockout is lifted. 138 e2e and 17 unit tests pass.
 - **2026-11-27: order of work decided** (ADR-0038): ADR-0024 (microservices, tenant shards) is accepted but starts after the v1 pilot. First password reset, then period-wise attendance, biometric attendance, importer and pilot. Roadmap brought up to date.
 - **2026-11-27: work branch is `pavan`**: evaluation, password reset and the roadmap are merged together on `pavan`, which goes to `dev` by pull request. The roadmap's ADR became ADR-0038 (0035–0037 were taken). 162 e2e and 25 unit tests pass.
+- **2026-11-30: Evaluation checked**: docs brought up to date (module list, roadmap); the web app gained an Edit exam screen (`PATCH /exams/:id`) and shows Evaluation as live on the dashboard. No backend code changed. 162 e2e and 25 unit tests pass.
 - Update this section at the end of every working session.
 
 ## Keep it simple

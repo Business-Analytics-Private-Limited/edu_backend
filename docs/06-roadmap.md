@@ -13,6 +13,7 @@ Each phase ends with something that runs and is tested. No phase starts until th
 | 4. Students | **Done.** Admission (with lateral entry), profile with optional and sensitive details, guardians (shared by siblings), documents, placements as periods with a timeline, change section / branch, outgoing students and re-admission, promotion of a branch, a section or chosen students (with undo), CSV import into a chosen section with import records, automatic or typed admission numbers, top rankers (ADR-0020, ADR-0023, ADR-0030, ADR-0031, ADR-0034) |
 | 5. Attendance | **In progress.** Part 1 done: daily marking per section, corrections with reasons, correction window, overview, reports; a student moved on a marked day keeps that mark (ADR-0021, ADR-0034). Next: period-wise marking, then biometric devices |
 | 6. Portal | **In progress.** Part 1 done: parent and student logins linked to records, a parent sees all their children, details and attendance (ADR-0022). Later: phone login, consent, notices |
+| Evaluation (from v2, built early) | **Done.** Exam types, exams for a part of the structure, marks by hand and by CSV, results with ranks, lock / unlock (ADR-0035); syllabus chapters, grading schemes, report card PDFs, overviews, results in the portal (ADR-0037). Later: a Unicode font for Telugu / Hindi names on report cards |
 | Password reset | **Next.** Part of v1 (doc 1, section 1.5); built now in today's backend, not in M2 (ADR-0038) |
 | 7. Importer and pilot | Not started |
 
