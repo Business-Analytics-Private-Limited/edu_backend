@@ -71,8 +71,9 @@
 - **An exam:**
   - subjects;
   - every section with students and "marks in";
-  - Enter marks, Upload marks, Results, Lock / Unlock, Delete (without marks);
+  - Enter marks, Upload marks, Results, Edit (while open), Lock / Unlock, Delete (without marks);
   - the list of marks uploads.
+- **Edit exam:** type, name, dates and subjects (maximum and pass marks, date, portion, chapters); where it is held can't change.
 - **Marks:** a section's grid (number, AB, EX; empty a box to remove a mark).
 - **Upload marks:** download the template (the students, with marks so far), Check the file, Upload marks. The upload record lists the rows left out with their reasons.
 - **Results:** summary (passed, failed, incomplete, average), each student's marks, total, %, result, ranks.
