@@ -7,6 +7,7 @@ import { ImportService } from './import.service';
 import { PromotionsService } from './promotions.service';
 import { StudentsController } from './students.controller';
 import { StudentsService } from './students.service';
+import { StudentLookupService } from './student-lookup.service';
 
 /**
  * The Students module (ADR-0020): admission, profile, status, guardians, enrolments, promotion
@@ -21,6 +22,9 @@ import { StudentsService } from './students.service';
     PromotionsService,
     ImportService,
     DocumentsService,
+    StudentLookupService,
   ],
+  // How other modules read students (ADR-0039).
+  exports: [StudentLookupService],
 })
 export class StudentsModule {}

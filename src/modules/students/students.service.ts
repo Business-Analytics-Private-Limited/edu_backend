@@ -22,6 +22,7 @@
  *     "students.sensitive.view"; others see the Aadhaar masked and the rest empty (ADR-0031).
  */
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma } from '@prisma/client';
 import type { CurrentUser } from '../../common/current-user';
 import { paginated, toSkipTake } from '../../common/pagination';
@@ -86,6 +87,7 @@ export class StudentsService {
     private readonly audit: AuditService,
     private readonly guardians: GuardiansService,
     private readonly files: FilesService,
+    private readonly events: EventEmitter2,
   ) {}
 
   /**
@@ -444,11 +446,9 @@ export class StudentsService {
       const existing = await findVisibleStudent(db, organizationId, id, actor);
       const place = placeOf(existing);
       assertCan(actor, 'students.student.delete', place);
-      if ((await db.attendanceRecord.count({ where: { studentId: id } })) > 0) {
-        throw new BadRequestException(
-          'This student has attendance on record; mark them as left instead',
-        );
-      }
+      // Other modules may refuse (e.g. Attendance: the student has attendance on record). They
+      // answer through this event instead of Students reading their tables (ADR-0039).
+      await this.events.emitAsync('student.deleting', { organizationId, studentId: id });
       const files = (
         await db.studentDocument.findMany({ where: { studentId: id }, select: { file: true } })
       ).map((d) => d.file);

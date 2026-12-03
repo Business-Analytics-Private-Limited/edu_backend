@@ -114,31 +114,29 @@ enum AdmissionNumbering {
 
 /// A customer of EduPlatform: one organization = one tenant, with one or more branches.
 model Organization {
-  id                       String             @id @default(uuid(7)) @db.Uuid
-  name                     String
+  id                 String             @id @default(uuid(7)) @db.Uuid
+  name               String
   /// Short unique name, e.g. "sri-vidya". Lowercase letters, digits and dashes.
-  slug                     String             @unique
+  slug               String             @unique
   /// Short code, e.g. "SVJC": used in admission numbers ({CODE}).
-  code                     String
-  type                     OrganizationType
-  contactName              String?            @map("contact_name")
-  contactEmail             String?            @map("contact_email")
-  contactPhone             String?            @map("contact_phone")
-  status                   OrganizationStatus @default(ACTIVE)
+  code               String
+  type               OrganizationType
+  contactName        String?            @map("contact_name")
+  contactEmail       String?            @map("contact_email")
+  contactPhone       String?            @map("contact_phone")
+  status             OrganizationStatus @default(ACTIVE)
   /// The names of the academic structure's levels, top to bottom (the number is fixed by the type;
   /// the organization may rename them), e.g. ["Year", "Group", "Stream", "Section"].
-  levelNames               String[]           @map("level_names")
+  levelNames         String[]           @map("level_names")
   /// Days without classes every week: 0 = Sunday ... 6 = Saturday.
-  weeklyOffDays            Int[]              @default([0]) @map("weekly_off_days")
+  weeklyOffDays      Int[]              @default([0]) @map("weekly_off_days")
   /// Decides what "today" is (attendance), e.g. "Asia/Kolkata".
-  timeZone                 String             @default("Asia/Kolkata") @map("time_zone")
-  /// Attendance: how many days back a past day may still be marked or corrected.
-  attendanceCorrectionDays Int                @default(7) @map("attendance_correction_days")
-  admissionNumbering       AdmissionNumbering @default(MANUAL) @map("admission_numbering")
+  timeZone           String             @default("Asia/Kolkata") @map("time_zone")
+  admissionNumbering AdmissionNumbering @default(MANUAL) @map("admission_numbering")
   /// For AUTOMATIC numbering, e.g. "{CODE}{YY}{SEQ:4}" -> "SVJC260001".
-  admissionNoPattern       String?            @map("admission_no_pattern")
-  createdAt                DateTime           @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt                DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  admissionNoPattern String?            @map("admission_no_pattern")
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
   modules   OrganizationModule[]
   branches  Branch[]
@@ -176,6 +174,18 @@ model Organization {
   gradingSchemes     GradingScheme[]
   gradingBands       GradingBand[]
   reportCardSettings ReportCardSettings?
+
+  attendanceSettings     AttendanceSettings[]
+  attendancePeriods      AttendancePeriod[]
+  attendanceWorkingDays  AttendanceWorkingDay[]
+  attendanceStaffRecords AttendanceStaffRecord[]
+  attendanceLeave        AttendanceLeaveRequest[]
+  attendanceImportRuns   AttendanceImportRun[]
+  attendanceShifts       AttendanceShift[]
+  attendanceDevices      AttendanceDevice[]
+  attendanceDeviceUsers  AttendanceDeviceUser[]
+  attendancePunches      AttendancePunch[]
+  attendanceAlerts       AttendanceAlert[]
 
   @@map("organizations")
 }
@@ -855,6 +865,11 @@ model AttendanceRecord {
   period           Int              @default(0)
   status           AttendanceStatus
   remark           String?
+  /// Where the mark came from (ADR-0039): a person, a biometric device, a CSV import, approved leave.
+  source           AttendanceSource @default(MANUAL)
+  /// First and last punch (biometric) or the times typed in.
+  inTime           DateTime?        @map("in_time") @db.Timestamptz
+  outTime          DateTime?        @map("out_time") @db.Timestamptz
   isCurrent        Boolean          @default(true) @map("is_current")
   correctedFromId  String?          @map("corrected_from_id") @db.Uuid
   correctionReason String?          @map("correction_reason")
@@ -869,6 +884,330 @@ model AttendanceRecord {
   @@index([studentId, date])
   @@index([branchId, date])
   @@map("attendance_records")
+}
+
+// -------------------------------------------------------------------------------------------------
+// ATTENDANCE MODULE, the rest (ADR-0039). Students, sections, branches and staff are plain ids
+// (no foreign keys) so the module can become its own service (ADR-0024). Only this module reads
+// these tables.
+// -------------------------------------------------------------------------------------------------
+
+enum AttendanceSource {
+  MANUAL
+  BIOMETRIC
+  IMPORT
+  LEAVE
+}
+
+/// DAILY = one mark per student and day; PERIOD = a mark per period, the day's status worked out.
+enum AttendanceMarkingMode {
+  DAILY
+  PERIOD
+}
+
+/// Which record wins when a person and a device both have a mark for the same day.
+enum AttendanceMergeRule {
+  MANUAL_WINS
+  BIOMETRIC_WINS
+}
+
+enum AttendanceAlertChannel {
+  APP
+  EMAIL
+  SMS
+}
+
+enum AttendanceAlertStatus {
+  SENT
+  /// No provider is set up for the channel yet: kept and shown, not delivered.
+  LOGGED
+  FAILED
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum AttendancePerson {
+  STUDENT
+  STAFF
+}
+
+enum AttendanceDeviceKind {
+  FINGERPRINT
+  FACE
+}
+
+/// JSON = our own device API with a secret key; ICLOCK = the ZKTeco / eSSL push protocol (serial number).
+enum AttendanceDeviceProtocol {
+  JSON
+  ICLOCK
+}
+
+enum PunchState {
+  PROCESSED
+  /// The device user id isn't mapped to a student or staff member yet.
+  UNMAPPED
+  /// Kept, but not turned into attendance (locked day, not a working day, no section).
+  IGNORED
+}
+
+/// Attendance rules. branchId empty = the organization's rules; a branch row overrides them.
+/// Empty fields in a branch row take the organization's value.
+model AttendanceSettings {
+  id             String                   @id @default(uuid(7)) @db.Uuid
+  organizationId String                   @map("organization_id") @db.Uuid
+  branchId       String?                  @map("branch_id") @db.Uuid
+  markingMode    AttendanceMarkingMode?   @map("marking_mode")
+  /// Days off every week at this branch (0 = Sunday); empty = the organization's (Academic calendar).
+  weeklyOffDays  Int[]                    @map("weekly_off_days")
+  /// A past day can be marked or changed this many days back; older days are locked.
+  lockDays       Int?                     @map("lock_days")
+  /// Students under this percentage are defaulters and get alerts.
+  threshold      Int?
+  alertChannels  AttendanceAlertChannel[] @map("alert_channels")
+  mergeRule      AttendanceMergeRule?     @map("merge_rule")
+  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime                 @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId])
+  @@map("attendance_settings")
+}
+
+/// The bell schedule of a branch: period 1, 2, ... with times ("09:00").
+model AttendancePeriod {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  number         Int
+  name           String
+  startsAt       String   @map("starts_at")
+  endsAt         String   @map("ends_at")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([branchId, number])
+  @@index([organizationId])
+  @@map("attendance_periods")
+}
+
+/// An exception to a branch's week: an extra working day (a Saturday) or a day without
+/// attendance (working = false). Holidays stay in the Academic calendar.
+model AttendanceWorkingDay {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  date           DateTime @db.Date
+  working        Boolean
+  note           String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([branchId, date])
+  @@index([organizationId])
+  @@map("attendance_working_days")
+}
+
+/// A staff member's attendance for one day at a branch. Versions like student records.
+model AttendanceStaffRecord {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  organizationId   String           @map("organization_id") @db.Uuid
+  branchId         String           @map("branch_id") @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  date             DateTime         @db.Date
+  status           AttendanceStatus
+  checkIn          DateTime?        @map("check_in") @db.Timestamptz
+  checkOut         DateTime?        @map("check_out") @db.Timestamptz
+  source           AttendanceSource @default(MANUAL)
+  remark           String?
+  isCurrent        Boolean          @default(true) @map("is_current")
+  correctedFromId  String?          @map("corrected_from_id") @db.Uuid
+  correctionReason String?          @map("correction_reason")
+  markedBy         String           @map("marked_by") @db.Uuid
+  markedByName     String           @map("marked_by_name")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId])
+  @@index([branchId, date])
+  @@index([userId, date])
+  @@map("attendance_staff_records")
+}
+
+/// A leave request for a student (by a parent, the student or staff) or for a staff member.
+model AttendanceLeaveRequest {
+  id              String           @id @default(uuid(7)) @db.Uuid
+  organizationId  String           @map("organization_id") @db.Uuid
+  branchId        String           @map("branch_id") @db.Uuid
+  person          AttendancePerson
+  studentId       String?          @map("student_id") @db.Uuid
+  userId          String?          @map("user_id") @db.Uuid
+  personName      String           @map("person_name")
+  fromDate        DateTime         @map("from_date") @db.Date
+  toDate          DateTime         @map("to_date") @db.Date
+  halfDay         Boolean          @default(false) @map("half_day")
+  reason          String
+  status          LeaveStatus      @default(PENDING)
+  requestedBy     String           @map("requested_by") @db.Uuid
+  requestedByName String           @map("requested_by_name")
+  decidedBy       String?          @map("decided_by") @db.Uuid
+  decidedByName   String?          @map("decided_by_name")
+  decidedAt       DateTime?        @map("decided_at") @db.Timestamptz
+  decisionNote    String?          @map("decision_note")
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, status])
+  @@index([studentId])
+  @@index([userId])
+  @@map("attendance_leave_requests")
+}
+
+/// One CSV import of attendance (ATT-0001 ...): valid rows saved, excluded rows kept with why.
+model AttendanceImportRun {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  number         Int
+  fileName       String   @map("file_name")
+  rowsTotal      Int      @map("rows_total")
+  rowsSaved      Int      @map("rows_saved")
+  /// [{ row, admissionNo, date, problem }]
+  excluded       Json
+  createdBy      String   @map("created_by") @db.Uuid
+  createdByName  String   @map("created_by_name")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, number])
+  @@map("attendance_import_runs")
+}
+
+/// Working hours for biometric rules: late after start + grace, half day when later than
+/// halfDayAfterMinutes or under minFullDayMinutes worked, early leave before end - earlyLeaveMinutes.
+model AttendanceShift {
+  id                  String           @id @default(uuid(7)) @db.Uuid
+  organizationId      String           @map("organization_id") @db.Uuid
+  branchId            String           @map("branch_id") @db.Uuid
+  name                String
+  appliesTo           AttendancePerson @map("applies_to")
+  startsAt            String           @map("starts_at")
+  endsAt              String           @map("ends_at")
+  graceMinutes        Int              @default(10) @map("grace_minutes")
+  halfDayAfterMinutes Int              @default(120) @map("half_day_after_minutes")
+  earlyLeaveMinutes   Int              @default(15) @map("early_leave_minutes")
+  minFullDayMinutes   Int              @default(0) @map("min_full_day_minutes")
+  /// The branch's shift for everyone not assigned to another one.
+  isDefault           Boolean          @default(false) @map("is_default")
+  /// Sections (students) or staff (user ids) on this shift instead of the default.
+  classIds            String[]         @map("class_ids") @db.Uuid
+  userIds             String[]         @map("user_ids") @db.Uuid
+  createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([branchId, name])
+  @@index([organizationId])
+  @@map("attendance_shifts")
+}
+
+/// A biometric device registered to a branch. The key is shown once; only its hash is kept.
+model AttendanceDevice {
+  id             String                   @id @default(uuid(7)) @db.Uuid
+  organizationId String                   @map("organization_id") @db.Uuid
+  branchId       String                   @map("branch_id") @db.Uuid
+  name           String
+  /// The serial number printed on the device; unique across EduPlatform (ICLOCK devices log in with it).
+  serialNo       String                   @unique @map("serial_no")
+  kind           AttendanceDeviceKind
+  protocol       AttendanceDeviceProtocol @default(JSON)
+  keyHash        String                   @map("key_hash")
+  isActive       Boolean                  @default(true) @map("is_active")
+  lastSeenAt     DateTime?                @map("last_seen_at") @db.Timestamptz
+  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime                 @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId])
+  @@map("attendance_devices")
+}
+
+/// "User 1042 on the devices of this branch is the student / staff member ...".
+model AttendanceDeviceUser {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  branchId       String           @map("branch_id") @db.Uuid
+  deviceUserId   String           @map("device_user_id")
+  person         AttendancePerson
+  studentId      String?          @map("student_id") @db.Uuid
+  userId         String?          @map("user_id") @db.Uuid
+  personName     String           @map("person_name")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([branchId, deviceUserId])
+  @@index([organizationId])
+  @@map("attendance_device_users")
+}
+
+/// A punch exactly as a device sent it. The same punch sent twice (offline devices resend) is
+/// kept once (unique device + user + time).
+model AttendancePunch {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  branchId       String     @map("branch_id") @db.Uuid
+  deviceId       String     @map("device_id") @db.Uuid
+  deviceUserId   String     @map("device_user_id")
+  punchedAt      DateTime   @map("punched_at") @db.Timestamptz
+  receivedAt     DateTime   @default(now()) @map("received_at") @db.Timestamptz
+  state          PunchState
+  note           String?
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([deviceId, deviceUserId, punchedAt])
+  @@index([organizationId])
+  @@index([branchId, deviceUserId, punchedAt])
+  @@map("attendance_punches")
+}
+
+/// A low-attendance alert for a student, once per channel per month.
+model AttendanceAlert {
+  id             String                 @id @default(uuid(7)) @db.Uuid
+  organizationId String                 @map("organization_id") @db.Uuid
+  branchId       String                 @map("branch_id") @db.Uuid
+  studentId      String                 @map("student_id") @db.Uuid
+  studentName    String                 @map("student_name")
+  /// The first day of the month the alert is about.
+  month          DateTime               @db.Date
+  percentage     Decimal                @db.Decimal(5, 1)
+  threshold      Int
+  channel        AttendanceAlertChannel
+  recipient      String?
+  message        String
+  status         AttendanceAlertStatus
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([studentId, channel, month])
+  @@index([organizationId, createdAt])
+  @@map("attendance_alerts")
 }
 
 // -------------------------------------------------------------------------------------------------

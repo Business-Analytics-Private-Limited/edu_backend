@@ -14,6 +14,7 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AccessGuard } from './common/guards/access.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -39,6 +40,8 @@ import { PrismaModule } from './prisma/prisma.module';
     ConfigModule.forRoot({ isGlobal: true }),
     // Default limit: 300 requests per minute per address (login routes have a lower limit).
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
+    // Modules tell each other things through events, e.g. "student.deleting" (ADR-0039).
+    EventEmitterModule.forRoot(),
     PrismaModule,
     AuditModule,
     FilesModule,

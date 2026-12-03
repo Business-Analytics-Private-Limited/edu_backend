@@ -27,6 +27,14 @@ export class RosterQuery {
   /** @example 2026-10-02 */
   @IsDateString({ strict: true })
   date: string;
+
+  /** 0 (or left out) = the whole day; 1, 2, ... = a period, where the branch marks per period. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(20)
+  period?: number;
 }
 
 export class MarkEntryDto {
@@ -48,6 +56,13 @@ export class MarkSectionDto {
 
   @IsDateString({ strict: true })
   date: string;
+
+  /** 0 (or left out) = the whole day; 1, 2, ... = a period. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(20)
+  period?: number;
 
   @IsArray()
   @ArrayMinSize(1)
@@ -93,10 +108,47 @@ export class AttendanceSettingsDto {
   @Length(3, 60)
   timeZone?: string;
 
-  /** How many days back a past day may still be marked or corrected (0 = only today). */
+  /** The lock: how many days back a past day may still be marked or changed (0 = only today). */
   @IsOptional()
   @IsInt()
   @Min(0)
   @Max(365)
   correctionDays?: number;
+}
+
+/** Marks every unmarked section in the list with one status (others are left alone). */
+export class BulkMarkDto {
+  @IsDateString({ strict: true })
+  date: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(20)
+  period?: number;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @IsUUID('all', { each: true })
+  classIds: string[];
+
+  /** Usually PRESENT ("everyone present"); students on approved leave get ON_LEAVE. */
+  @IsEnum(AttendanceStatus)
+  status: AttendanceStatus;
+}
+
+export class HistoryQuery {
+  @IsUUID()
+  studentId: string;
+
+  @IsDateString({ strict: true })
+  date: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(20)
+  period?: number;
 }

@@ -149,7 +149,39 @@ export const RESOURCES: ResourceInfo[] = [
     module: 'attendance',
     group: 'Attendance',
     label: 'Attendance',
-    actions: ['view', 'mark', 'correct'],
+    // correct = change a past day (with a reason); unlock = change a day older than the lock;
+    // import = upload a CSV of attendance (ADR-0039).
+    actions: ['view', 'mark', 'correct', 'unlock', 'import'],
+  },
+  {
+    // self = check yourself in and out; view / mark = other staff at the branch.
+    key: 'attendance.staff',
+    module: 'attendance',
+    group: 'Attendance',
+    label: 'Staff attendance',
+    actions: ['view', 'mark', 'self'],
+  },
+  {
+    // request = ask for leave (your own, or a student's); approve = approve or reject.
+    key: 'attendance.leave',
+    module: 'attendance',
+    group: 'Attendance',
+    label: 'Leave',
+    actions: ['view', 'request', 'approve'],
+  },
+  {
+    key: 'attendance.calendar',
+    module: 'attendance',
+    group: 'Attendance',
+    label: 'Periods, shifts and working days',
+    actions: ['view', 'update'],
+  },
+  {
+    key: 'attendance.alert',
+    module: 'attendance',
+    group: 'Attendance',
+    label: 'Low-attendance alerts',
+    actions: ['view', 'update'],
   },
   {
     key: 'attendance.policy',
@@ -170,7 +202,7 @@ export const RESOURCES: ResourceInfo[] = [
     module: 'attendance',
     group: 'Attendance',
     label: 'Attendance reports',
-    actions: ['view'],
+    actions: ['view', 'export'],
   },
 
   // Evaluation module (ADR-0035)

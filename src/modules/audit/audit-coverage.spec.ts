@@ -30,6 +30,17 @@ const ALLOWED: Record<string, string> = {
   'academic/structure.service.ts :: removeSubtree':
     'part of delete course, fewer years and the first specialization, which log',
   'academic/branch-groups.ts :: giveBranchAllGroups': 'part of adding a branch, which logs',
+  'attendance/attendance-settings.service.ts :: clearDefault':
+    'part of create / update shift, which log',
+  'attendance/punches.service.ts :: seen':
+    'a device saying hello (last seen time), no business data',
+  'attendance/punches.service.ts :: processWaiting': 'part of mapping a device user, which logs',
+  'attendance/punches.service.ts :: processDay':
+    'part of receive punches / processWaiting, which log',
+  'attendance/records.ts :: saveMark':
+    'part of marking, bulk marking, imports, leave approval and punches, which log',
+  'attendance/records.ts :: saveStaffMark':
+    'part of check-in / out, staff marking, leave approval and punches, which log',
   'evaluation/exams.service.ts :: replaceSubjects': 'part of update exam, which logs',
   'evaluation/marks.service.ts :: writeMarks': 'part of save and upload marks, which log',
   'evaluation/grading-schemes.service.ts :: clearDefault':

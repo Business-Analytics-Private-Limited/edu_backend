@@ -56,7 +56,6 @@ export class OrganizationService {
           levelNames: true,
           weeklyOffDays: true,
           timeZone: true,
-          attendanceCorrectionDays: true,
           admissionNumbering: true,
           admissionNoPattern: true,
         },

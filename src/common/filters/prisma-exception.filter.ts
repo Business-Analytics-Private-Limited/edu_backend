@@ -47,6 +47,11 @@ const DUPLICATES: Record<string, string> = {
   ClassSubject: 'This subject is already taught in this class',
   Class: 'This code is already used at this place in the structure',
   Student: 'This admission number is already used',
+  AttendanceDevice: 'A device with this serial number is already registered',
+  AttendanceDeviceUser: 'This device user id is already mapped at the branch',
+  AttendancePeriod: 'This period number already exists at the branch',
+  AttendanceShift: 'A shift with this name already exists at the branch',
+  AttendanceStaffRecord: 'Attendance was just saved by someone else; open it again',
   DocumentType: 'A document type with this name already exists',
   Enrolment:
     'This roll number is already used in the section, or the student already has a current placement',

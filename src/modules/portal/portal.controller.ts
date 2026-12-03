@@ -4,7 +4,8 @@
  * For parents and students (@PortalUser: only portal logins, only with the portal module):
  *   GET    /api/v1/portal/me
  *   GET    /api/v1/portal/students/:id
- *   GET    /api/v1/portal/students/:id/attendance?from=&to=
+ *   GET    /api/v1/portal/students/:id/attendance?from=&to=     (with leave requests and alerts)
+ *   POST   /api/v1/portal/students/:id/leave-requests            ask for leave (ADR-0039)
  *   GET    /api/v1/portal/students/:id/exams                         (locked exams, ADR-0037)
  *   GET    /api/v1/portal/students/:id/exams/:examId
  *   GET    /api/v1/portal/students/:id/exams/:examId/report-card     (PDF)
@@ -30,6 +31,7 @@ import type { Response } from 'express';
 import type { CurrentUser as CurrentUserType } from '../../common/current-user';
 import { PortalUser, RequirePermission } from '../../common/decorators/access.decorators';
 import { CurrentUser, OrganizationId } from '../../common/decorators/current-user.decorator';
+import { PortalLeaveDto } from '../attendance/dto/leave.dto';
 import { GrantPortalAccessDto, PortalRangeQuery } from './dto/portal.dto';
 import { PortalAccessService } from './portal-access.service';
 import { PortalService } from './portal.service';
@@ -65,6 +67,16 @@ export class PortalController {
     @CurrentUser() user: CurrentUserType,
   ) {
     return this.portal.attendance(user, id, query);
+  }
+
+  @Post('portal/students/:id/leave-requests')
+  @PortalUser()
+  requestLeave(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: PortalLeaveDto,
+    @CurrentUser() user: CurrentUserType,
+  ) {
+    return this.portal.requestLeave(user, id, body);
   }
 
   @Get('portal/students/:id/exams')

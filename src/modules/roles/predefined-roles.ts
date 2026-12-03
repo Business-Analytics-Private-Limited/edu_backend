@@ -60,11 +60,27 @@ const BRANCH_ADMIN_PERMISSIONS = [
   'attendance.record.view',
   'attendance.record.mark',
   'attendance.record.correct',
+  'attendance.record.unlock',
+  'attendance.record.import',
   'attendance.policy.view',
+  // Only at their branch: the branch's own lock days, threshold, marking mode (ADR-0039).
+  'attendance.policy.update',
   'attendance.device.view',
   'attendance.device.create',
   'attendance.device.update',
+  'attendance.device.delete',
   'attendance.report.view',
+  'attendance.report.export',
+  'attendance.staff.view',
+  'attendance.staff.mark',
+  'attendance.staff.self',
+  'attendance.leave.view',
+  'attendance.leave.request',
+  'attendance.leave.approve',
+  'attendance.calendar.view',
+  'attendance.calendar.update',
+  'attendance.alert.view',
+  'attendance.alert.update',
   'imports.job.view',
   'evaluation.exam.view',
   'evaluation.marks.view',
@@ -79,6 +95,9 @@ const FACULTY_EVALUATION = [
   'evaluation.marks.enter',
 ];
 
+/** Every staff member checks in and out and asks for their own leave (ADR-0039). */
+const STAFF_SELF_SERVICE = ['attendance.staff.self', 'attendance.leave.request'];
+
 export const PREDEFINED_ROLES: PredefinedRole[] = [
   {
     key: ORG_ADMIN,
@@ -92,7 +111,13 @@ export const PREDEFINED_ROLES: PredefinedRole[] = [
     name: 'Director',
     description:
       'Sees everything in every branch, with filters by branch, class, group, stream and section',
-    permissions: [...ALL_VIEW_KEYS, 'platform.branch.update', 'students.student.export'],
+    permissions: [
+      ...ALL_VIEW_KEYS,
+      'platform.branch.update',
+      'students.student.export',
+      'attendance.report.export',
+      'attendance.staff.self',
+    ],
     assignable: true,
   },
   {
@@ -100,13 +125,12 @@ export const PREDEFINED_ROLES: PredefinedRole[] = [
     name: 'Principal',
     description: 'Runs a branch: academics, students, promotion and attendance',
     // Everything a Branch admin can do at the branch (so they can also appoint Branch admins),
-    // plus promotion, student settings and attendance rules.
+    // plus promotion and student settings.
     permissions: [
       ...new Set([
         ...BRANCH_ADMIN_PERMISSIONS,
         'students.enrolment.promote',
         'students.settings.view',
-        'attendance.policy.update',
         'evaluation.settings.view',
         'evaluation.exam.create',
         'evaluation.exam.update',
@@ -138,6 +162,9 @@ export const PREDEFINED_ROLES: PredefinedRole[] = [
       'attendance.record.mark',
       'attendance.record.correct',
       'attendance.report.view',
+      'attendance.calendar.view',
+      'attendance.leave.view',
+      ...STAFF_SELF_SERVICE,
       ...FACULTY_EVALUATION,
     ],
     assignable: true,
@@ -155,6 +182,8 @@ export const PREDEFINED_ROLES: PredefinedRole[] = [
       'students.student.view',
       'attendance.record.view',
       'attendance.record.mark',
+      'attendance.calendar.view',
+      ...STAFF_SELF_SERVICE,
       ...FACULTY_EVALUATION,
     ],
     assignable: true,
@@ -177,6 +206,9 @@ export const PREDEFINED_ROLES: PredefinedRole[] = [
       'imports.job.view',
       ...FACULTY_EVALUATION,
       'evaluation.marks.import',
+      'attendance.record.view',
+      'attendance.record.import',
+      ...STAFF_SELF_SERVICE,
     ],
     assignable: true,
   },

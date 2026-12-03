@@ -2,14 +2,23 @@
  * Settings that apply to every request. Used by main.ts and by the tests, so the tests run the
  * app exactly as it runs for real.
  */
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication, RequestMethod, ValidationPipe } from '@nestjs/common';
+import { text } from 'express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
 
 export function setupApp(app: INestApplication) {
-  // Every route starts with /api/v1, e.g. /api/v1/auth/login
-  app.setGlobalPrefix('api/v1');
+  // Every route starts with /api/v1, e.g. /api/v1/auth/login. Except the biometric devices'
+  // "iclock" push protocol: ZKTeco / eSSL devices always call /iclock/... (ADR-0039).
+  app.setGlobalPrefix('api/v1', {
+    exclude: ['cdata', 'getrequest', 'devicecmd'].map((path) => ({
+      path: `iclock/${path}`,
+      method: RequestMethod.ALL,
+    })),
+  });
+  // Those devices send plain text lines, not JSON.
+  app.use('/iclock', text({ type: '*/*', limit: '2mb' }));
 
   // Security headers on every response.
   app.use(helmet());

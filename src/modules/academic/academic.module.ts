@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AcademicController } from './academic.controller';
+import { AcademicLookupService } from './academic-lookup.service';
 import { AcademicYearsService } from './academic-years.service';
 import { CalendarService } from './calendar.service';
 import { ChaptersService } from './chapters.service';
@@ -20,6 +21,9 @@ import { SubjectsService } from './subjects.service';
     SubjectsService,
     CalendarService,
     ChaptersService,
+    AcademicLookupService,
   ],
+  // How other modules read the structure and calendar (ADR-0039).
+  exports: [AcademicLookupService],
 })
 export class AcademicModule {}

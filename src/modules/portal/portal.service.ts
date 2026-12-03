@@ -15,7 +15,9 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import type { CurrentUser } from '../../common/current-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClassTree } from '../academic/class-tree';
-import { percentage } from '../attendance/attendance.service';
+import { AttendanceReader } from '../attendance/attendance-reader.service';
+import { LeaveService } from '../attendance/leave.service';
+import { PortalLeaveDto } from '../attendance/dto/leave.dto';
 import { ReportCardsService } from '../evaluation/report-cards.service';
 import { PortalRangeQuery } from './dto/portal.dto';
 
@@ -61,6 +63,8 @@ export class PortalService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly reportCards: ReportCardsService,
+    private readonly attendanceReader: AttendanceReader,
+    private readonly leave: LeaveService,
   ) {}
 
   me(actor: CurrentUser) {
@@ -109,31 +113,17 @@ export class PortalService {
     if (!actor.enabledModules.includes('attendance')) {
       throw new ForbiddenException('Attendance is not switched on for your school');
     }
-    return this.prisma.forOrganization(actor.organizationId!, async (db) => {
-      const records = await db.attendanceRecord.findMany({
-        where: {
-          studentId,
-          date: { gte: new Date(query.from), lte: new Date(query.to) },
-          period: 0,
-          isCurrent: true,
-        },
-        orderBy: { date: 'desc' },
-        select: { date: true, status: true, remark: true },
-      });
-      const counts = { PRESENT: 0, ABSENT: 0, LATE: 0, HALF_DAY: 0, ON_LEAVE: 0 };
-      for (const r of records) counts[r.status]++;
-      return {
-        from: query.from,
-        to: query.to,
-        counts,
-        percentage: percentage(counts),
-        days: records.map((r) => ({
-          date: r.date.toISOString().slice(0, 10),
-          status: r.status,
-          remark: r.remark,
-        })),
-      };
-    });
+    // Read through the Attendance module (ADR-0039): counts, days, leave requests and alerts.
+    return this.attendanceReader.forStudent(actor.organizationId!, studentId, query.from, query.to);
+  }
+
+  /** A parent or student asks for leave (the Attendance module decides the rest). */
+  requestLeave(actor: CurrentUser, studentId: string, dto: PortalLeaveDto) {
+    this.checkLinked(actor, studentId);
+    if (!actor.enabledModules.includes('attendance')) {
+      throw new ForbiddenException('Attendance is not switched on for your school');
+    }
+    return this.leave.createForPortal(actor, studentId, dto);
   }
 
   exams(actor: CurrentUser, studentId: string) {

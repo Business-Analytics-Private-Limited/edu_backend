@@ -59,13 +59,13 @@ Every organization has these roles. Each is given to a user **at a place** (the 
 |---|---|---|---|
 | Organization admin | organization | organization | Everything, always (can't be changed, even by the super admin) |
 | Director | organization | organization | Every *view* in every branch, with filters by branch / class / group / stream / section; export students (branches are added by the super admin only) |
-| Principal | organization | branch | Everything a Branch admin can do, plus promotion, organization settings view, attendance rules, and creating, changing and deleting exams at their branch (ADR-0035) |
-| Branch admin | organization | branch | Runs one branch: its staff, sections, students, documents, attendance and marks (enter and upload; not roles) |
-| Senior faculty | organization | node (classes) | View academics and students, mark and correct attendance, attendance reports, see exams and enter marks |
-| Junior faculty | organization | node (classes) | View academics and students, mark attendance, see exams and enter marks |
-| DTP operator | organization | branch | Data entry: create/edit/import students and documents, enter and upload marks, no delete |
-| Parent | student record | guardian | View their children's profile, documents, attendance |
-| Student | student record | self | View their own profile, documents, attendance |
+| Principal | organization | branch | Everything a Branch admin can do, plus promotion, organization settings view, and creating, changing and deleting exams at their branch (ADR-0035) |
+| Branch admin | organization | branch | Runs one branch: its staff, sections, students, documents and marks (enter and upload; not roles); all of attendance at the branch: its settings, periods, shifts and working days, unlocking old days, import, staff attendance, leave approval, devices, alerts and report downloads (ADR-0039) |
+| Senior faculty | organization | node (classes) | View academics and students, mark and correct attendance, attendance reports, see the attendance calendar and leave, check in and out, ask for leave, see exams and enter marks |
+| Junior faculty | organization | node (classes) | View academics and students, mark attendance, see the attendance calendar, check in and out, ask for leave, see exams and enter marks |
+| DTP operator | organization | branch | Data entry: create/edit/import students and documents, import attendance, enter and upload marks, check in and out, ask for leave, no delete |
+| Parent | student record | guardian | View their children's profile, documents, attendance and alerts; ask for leave for them |
+| Student | student record | self | View their own profile, documents, attendance and alerts; ask for leave |
 
 > **Sensitive student details** (ADR-0031): `students.sensitive.view` shows Aadhaar, reservation category, sub-caste and medical condition. Branch admin and Principal have it, the Director too (every view); faculty and DTP operators don't. Without it the Aadhaar is masked and the rest hidden. In a database made before this permission existed, the super admin uses **Reset to EduPlatform defaults** on those roles.
 
