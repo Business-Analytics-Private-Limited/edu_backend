@@ -96,15 +96,13 @@ export class LeaveService {
       ];
       const everywhere = reach.some((r) => r.everywhere);
       const branchIds = reach.flatMap((r) => (r.everywhere ? [] : r.branchIds));
+      // Prisma reads an empty object inside OR as "no match", so "everywhere" is no filter at all.
       const visible: Prisma.AttendanceLeaveRequestWhereInput =
         query.mine === 'true'
           ? { requestedBy: actor.id }
-          : {
-              OR: [
-                { requestedBy: actor.id },
-                ...(everywhere ? [{}] : [{ branchId: { in: branchIds } }]),
-              ],
-            };
+          : everywhere
+            ? {}
+            : { OR: [{ requestedBy: actor.id }, { branchId: { in: branchIds } }] };
       const rows = await db.attendanceLeaveRequest.findMany({
         where: {
           organizationId,

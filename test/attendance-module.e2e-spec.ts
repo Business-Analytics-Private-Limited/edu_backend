@@ -612,6 +612,10 @@ describe('Attendance module (ADR-0039)', () => {
     it('another organization sees none of it', async () => {
       const list = await api().get('/api/v1/attendance/leave-requests').set(as(other)).expect(200);
       expect(list.body).toHaveLength(0);
+      // The organization admin sees every branch's requests.
+      const all = await api().get('/api/v1/attendance/leave-requests').set(as(admin)).expect(200);
+      expect(all.body.length).toBeGreaterThanOrEqual(2);
+      expect(all.body.some((r: { id: string }) => r.id === staffLeave)).toBe(true);
       await api()
         .post(`/api/v1/attendance/leave-requests/${staffLeave}/approve`)
         .set(as(other))
