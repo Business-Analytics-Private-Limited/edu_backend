@@ -47,6 +47,7 @@ Organization  "Sri Vidya Junior College"  (type Intermediate, code SVJC)
 |---|---|---|---|
 | GET | `/dashboard` | any user | numbers for the user's own branches (or all) |
 | GET | `/organization` | `platform.organization.view` | details, type, level names and settings |
+| GET | `/organization/settings` | any staff user | the settings screens need (type, levels, admission numbering, time zone, weekly off days, correction window), without contact details or modules |
 | PATCH | `/organization` | `platform.organization.update` | whole organization (contact details) |
 | GET | `/branches` | `platform.branch.view` | only branches in reach, with their current students |
 | GET | `/branches/:id` | `platform.branch.view` | that branch |

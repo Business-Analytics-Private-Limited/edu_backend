@@ -33,6 +33,7 @@ Two developers: the project owner and Claude, with interns and freshers joining.
 - **2026-11-27: order of work decided** (ADR-0038): ADR-0024 (microservices, tenant shards) is accepted but starts after the v1 pilot. First password reset, then period-wise attendance, biometric attendance, importer and pilot. Roadmap brought up to date.
 - **2026-11-27: work branch is `pavan`**: evaluation, password reset and the roadmap are merged together on `pavan`, which goes to `dev` by pull request. The roadmap's ADR became ADR-0038 (0035–0037 were taken). 162 e2e and 25 unit tests pass.
 - **2026-11-30: Evaluation checked**: docs brought up to date (module list, roadmap); the web app gained an Edit exam screen (`PATCH /exams/:id`) and shows Evaluation as live on the dashboard. No backend code changed. 162 e2e and 25 unit tests pass.
+- **2026-12-03: settings for every staff user**: `GET /organization/settings` (any staff user) gives the type, levels, admission numbering, time zone, weekly off days and correction window without contact details. Fixes DTP operators getting "No access" on Add student and Import students, and faculty opening a register without a date, because those screens read `/organization` (which needs `platform.organization.view`). 162 e2e and 25 unit tests pass.
 - Update this section at the end of every working session.
 
 ## Keep it simple
