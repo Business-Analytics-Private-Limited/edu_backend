@@ -43,6 +43,28 @@ export class OrganizationService {
     });
   }
 
+  /** The settings screens need, for any staff user: no contact details, no modules. */
+  getSettings(organizationId: string) {
+    return this.prisma.forOrganization(organizationId, async (db) => {
+      const organization = await db.organization.findUniqueOrThrow({
+        where: { id: organizationId },
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          type: true,
+          levelNames: true,
+          weeklyOffDays: true,
+          timeZone: true,
+          attendanceCorrectionDays: true,
+          admissionNumbering: true,
+          admissionNoPattern: true,
+        },
+      });
+      return { ...organization, yearLevel: PRESETS[organization.type].yearLevel };
+    });
+  }
+
   updateOwn(organizationId: string, dto: UpdateOwnOrganizationDto, actor: CurrentUser) {
     assertCan(actor, 'platform.organization.update', {});
     return this.prisma.forOrganization(organizationId, async (db) => {

@@ -124,6 +124,23 @@ describe('Organization area', () => {
       .expect(403);
     expect(denied.body.message).toBe('Your role needs the permission "platform.branch.update"');
     await api().get('/api/v1/users').set(as(teacher)).expect(403);
+
+    // The Organization page needs its permission, but the settings every screen uses don't
+    // (a DTP operator adding a student must know how admission numbers work).
+    await api().get('/api/v1/organization').set(as(teacher)).expect(403);
+    const settings = await api().get('/api/v1/organization/settings').set(as(teacher)).expect(200);
+    expect(settings.body).toMatchObject({
+      id: orgA,
+      code: 'ORGA',
+      type: 'INTERMEDIATE',
+      admissionNumbering: expect.any(String),
+      timeZone: expect.any(String),
+      yearLevel: 1,
+    });
+    expect(settings.body).not.toHaveProperty('contactEmail');
+    // Each organization gets its own settings only.
+    const settingsB = await api().get('/api/v1/organization/settings').set(as(adminB)).expect(200);
+    expect(settingsB.body.id).toBe(orgB);
   });
 
   it('every organization gets the predefined roles', async () => {

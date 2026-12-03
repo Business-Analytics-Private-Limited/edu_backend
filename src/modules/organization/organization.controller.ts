@@ -4,6 +4,7 @@
  *
  *   GET    /api/v1/dashboard                       any organization user
  *   GET    /api/v1/organization                    platform.organization.view
+ *   GET    /api/v1/organization/settings           any organization user (numbering, time zone ...)
  *   PATCH  /api/v1/organization                    platform.organization.update
  *   GET    /api/v1/branches                        platform.branch.view
  *   GET    /api/v1/branches/:id                    platform.branch.view
@@ -35,6 +36,18 @@ export class OrganizationController {
   @RequirePermission('platform.organization.view')
   getOwn(@OrganizationId() organizationId: string) {
     return this.organization.getOwn(organizationId);
+  }
+
+  /**
+   * The settings every screen needs to work (admission numbering, time zone, type and levels),
+   * without the contact details. Open to every staff user: a DTP operator adding a student must
+   * know whether admission numbers are typed, and a teacher's register needs "today" in the
+   * organization's time zone, though neither may open the Organization page.
+   */
+  @Get('organization/settings')
+  @OrganizationUser()
+  getSettings(@OrganizationId() organizationId: string) {
+    return this.organization.getSettings(organizationId);
   }
 
   @Patch('organization')
