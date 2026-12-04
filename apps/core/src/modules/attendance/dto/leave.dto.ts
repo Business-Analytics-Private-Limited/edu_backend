@@ -2,33 +2,8 @@
  * Request bodies for leave requests.
  */
 import { AttendancePerson, LeaveStatus } from '@prisma/client';
-import {
-  IsBoolean,
-  IsDateString,
-  IsEnum,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Length,
-} from 'class-validator';
-
-export class PortalLeaveDto {
-  /** @example 2026-12-10 */
-  @IsDateString({ strict: true })
-  fromDate: string;
-
-  /** @example 2026-12-11 */
-  @IsDateString({ strict: true })
-  toDate: string;
-
-  @IsOptional()
-  @IsBoolean()
-  halfDay?: boolean;
-
-  @IsString()
-  @Length(3, 300)
-  reason: string;
-}
+import { IsEnum, IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { PortalLeaveDto } from '@app/common/dto/portal-leave.dto';
 
 export class CreateLeaveDto extends PortalLeaveDto {
   /** STAFF = your own leave; STUDENT = a student's leave (e.g. a letter from the parent). */

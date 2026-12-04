@@ -38,13 +38,14 @@ export const SERVICES: ServiceInfo[] = [
   { name: 'evaluation', urlSetting: 'EVALUATION_URL', port: 3106 },
   { name: 'files', urlSetting: 'FILES_URL', port: 3107 },
   { name: 'audit', urlSetting: 'AUDIT_URL', port: 3108 },
+  { name: 'portal', urlSetting: 'PORTAL_URL', port: 3109 },
 ];
 
 /**
  * Services planned but not moved out of "core" yet (ADR-0040, migration order). Calls to them go
  * to core, which still has their code. Emptied step by step; core goes when it is empty.
  */
-const STILL_IN_CORE: ServiceName[] = ['attendance', 'portal'];
+const STILL_IN_CORE: ServiceName[] = ['attendance'];
 
 /** The address of a service, from its setting, else localhost and its port. */
 export function serviceUrl(name: ServiceName): string {

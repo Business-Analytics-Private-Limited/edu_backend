@@ -29,8 +29,8 @@ import type { Response } from 'express';
 import type { CurrentUser as CurrentUserType } from '@app/common/current-user';
 import { PortalUser } from '@app/common/decorators/access.decorators';
 import { CurrentUser } from '@app/common/decorators/current-user.decorator';
-import { PortalLeaveDto } from '../attendance/dto/leave.dto';
-import { PortalRangeQuery } from './dto/portal.dto';
+import { PortalLeaveDto } from '@app/common/dto/portal-leave.dto';
+import { PortalRangeQuery } from '@app/common/dto/portal-range.dto';
 import { PortalService } from './portal.service';
 
 @ApiTags('Portal')

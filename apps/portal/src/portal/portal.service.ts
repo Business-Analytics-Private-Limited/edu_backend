@@ -1,10 +1,10 @@
 /**
- * THE PORTAL, for parents and students: only the students their login is linked to
+ * THE PORTAL SERVICE (ADR-0022, ADR-0040), for parents and students: only the students their login is linked to
  * (CurrentUser.studentIds), read-only.
  *
  *   me()            who is logged in and their students (a parent: all their children)
  *   student(id)     one student's profile: name, admission no, branch, current section
- *   attendance(id)  one student's attendance over a period (with the Attendance module)
+ *   attendance(id)  one student's attendance over a period (from the Attendance service)
  *   exams(id), examResult(id, examId), reportCard(id, examId)
  *                   results of LOCKED exams, and the report card PDF (with the Evaluation
  *                   module, ADR-0037). An exam still open is never shown: marks may change.
@@ -16,11 +16,10 @@ import { AcademicClient } from '@app/common/clients/academic.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CurrentUser } from '@app/common/current-user';
-import { AttendanceReader } from '../attendance/attendance-reader.service';
-import { LeaveService } from '../attendance/leave.service';
-import { PortalLeaveDto } from '../attendance/dto/leave.dto';
+import { AttendanceClient } from '@app/common/clients/attendance.client';
 import { EvaluationClient } from '@app/common/clients/evaluation.client';
-import { PortalRangeQuery } from './dto/portal.dto';
+import { PortalLeaveDto } from '@app/common/dto/portal-leave.dto';
+import { PortalRangeQuery } from '@app/common/dto/portal-range.dto';
 
 type PortalStudent = {
   branchId: string;
@@ -31,8 +30,7 @@ type PortalStudent = {
 export class PortalService {
   constructor(
     private readonly evaluation: EvaluationClient,
-    private readonly attendanceReader: AttendanceReader,
-    private readonly leave: LeaveService,
+    private readonly attendanceService: AttendanceClient,
     private readonly tenant: TenantClient,
     private readonly academic: AcademicClient,
     private readonly students: StudentsClient,
@@ -63,8 +61,13 @@ export class PortalService {
     if (!actor.enabledModules.includes('attendance')) {
       throw new ForbiddenException('Attendance is not switched on for your school');
     }
-    // Read through the Attendance module (ADR-0039): counts, days, leave requests and alerts.
-    return this.attendanceReader.forStudent(actor.organizationId!, studentId, query.from, query.to);
+    // Kept by the Attendance service (ADR-0039): counts, days, leave requests and alerts.
+    return this.attendanceService.forStudent(
+      actor.organizationId!,
+      studentId,
+      query.from,
+      query.to,
+    );
   }
 
   /** A parent or student asks for leave (the Attendance module decides the rest). */
@@ -73,7 +76,7 @@ export class PortalService {
     if (!actor.enabledModules.includes('attendance')) {
       throw new ForbiddenException('Attendance is not switched on for your school');
     }
-    return this.leave.createForPortal(actor, studentId, dto);
+    return this.attendanceService.requestLeave(actor, studentId, dto);
   }
 
   exams(actor: CurrentUser, studentId: string) {

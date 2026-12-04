@@ -15,6 +15,7 @@ import { createApp as createCore } from '../apps/core/src/app';
 import { createApp as createEvaluation } from '../apps/evaluation/src/app';
 import { createApp as createFiles } from '../apps/files/src/app';
 import { createApp as createIdentity } from '../apps/identity/src/app';
+import { createApp as createPortal } from '../apps/portal/src/app';
 import { createApp as createStudents } from '../apps/students/src/app';
 import { createApp as createTenant } from '../apps/tenant/src/app';
 
@@ -29,6 +30,7 @@ const factories: Record<string, AppFactory> = {
   evaluation: createEvaluation,
   files: createFiles,
   audit: createAudit,
+  portal: createPortal,
 };
 
 const running = new Map<ServiceName, INestApplication>();

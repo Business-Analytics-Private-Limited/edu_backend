@@ -25,7 +25,8 @@ import { assertBranchInUse } from '@app/common/academic/places';
 import { StudentsClient } from '@app/common/clients/students.client';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { AttendanceSettingsService } from './attendance-settings.service';
-import { CreateLeaveDto, DecideLeaveDto, LeaveQuery, PortalLeaveDto } from './dto/leave.dto';
+import { PortalLeaveDto } from '@app/common/dto/portal-leave.dto';
+import { CreateLeaveDto, DecideLeaveDto, LeaveQuery } from './dto/leave.dto';
 import { currentRecords, saveMark, saveStaffMark } from './records';
 import { daysBefore, isoDay, parseDay, todayIn } from './working-days';
 

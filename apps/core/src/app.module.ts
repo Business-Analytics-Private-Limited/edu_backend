@@ -22,7 +22,6 @@ import { RequestLoggerMiddleware } from '@app/common/middleware/request-logger.m
 import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AuditModule } from '@app/common/audit/audit.module';
 import { HealthModule } from './modules/health/health.module';
-import { PortalModule } from './modules/portal/portal.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PrismaService } from './prisma/prisma.service';
 
@@ -43,7 +42,6 @@ import { PrismaService } from './prisma/prisma.service';
     // Features
     HealthModule,
     AttendanceModule,
-    PortalModule,
   ],
   providers: [
     // Guards run before every endpoint, in this order (libs/common/src/guards/service-guards.ts).

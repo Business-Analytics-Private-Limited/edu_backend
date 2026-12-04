@@ -78,6 +78,12 @@
       "root": "apps/evaluation",
       "entryFile": "main",
       "sourceRoot": "apps/evaluation/src"
+    },
+    "portal": {
+      "type": "application",
+      "root": "apps/portal",
+      "entryFile": "main",
+      "sourceRoot": "apps/portal/src"
     }
   }
 }

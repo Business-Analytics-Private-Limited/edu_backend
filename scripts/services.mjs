@@ -8,7 +8,9 @@ export const SERVICE_APPS = [
   'identity',
   'academic',
   'students',
+  'evaluation',
   'files',
   'audit',
+  'portal',
 ];
 export const ALL_APPS = [...SERVICE_APPS, 'gateway'];

@@ -1,5 +1,5 @@
 /**
- * Request bodies for the parent and student portal.
+ * A period of days for the parent and student portal ("from" and "to", both included).
  */
 import { IsDateString } from 'class-validator';
 
