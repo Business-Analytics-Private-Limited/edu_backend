@@ -16,8 +16,7 @@
  *
  * Kept small on purpose: `where` understands values, null, in / notIn / not / lt / lte / gt /
  * gte / contains / startsWith / has / hasSome, AND / OR / NOT, and some / none / every / is.
- * `select` keeps every column of the row (only relations are added). New rows get an id and
- * createdAt / updatedAt.
+ * New rows get an id and createdAt / updatedAt.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -147,7 +146,8 @@ function columnMatches(actual: unknown, filter: unknown): boolean {
   const list = (actual as unknown[]) ?? [];
   return (
     (!('equals' in f) || (i ? text(actual, i) === text(f.equals, i) : same(actual, f.equals))) &&
-    (!('in' in f) || (f.in as unknown[]).some((x) => same(actual, x))) &&
+    (!('in' in f) ||
+      (f.in as unknown[]).some((x) => (i ? text(actual, i) === text(x, i) : same(actual, x)))) &&
     (!('notIn' in f) || !(f.notIn as unknown[]).some((x) => same(actual, x))) &&
     (!('not' in f) || !columnMatches(actual, f.not)) &&
     (!('lt' in f) || (actual != null && v < n(f.lt))) &&
@@ -266,9 +266,14 @@ export function memoryDb(
   /** The row with the relations and counts that `include` or `select` ask for. */
   const shaped = (table: string, row: Row, args: Args = {}): Row => {
     const wanted = (args.include ?? args.select) as Row | undefined;
-    const out: Row = { ...row };
+    // `select` gives only the fields asked for; `include` the whole row and the relations.
+    const out: Row = args.select ? {} : { ...row };
     for (const [key, ask] of Object.entries(wanted ?? {})) {
       if (!ask) continue;
+      if (!(key in relationsOf(table)) && key !== '_count') {
+        out[key] = row[key];
+        continue;
+      }
       if (key === '_count') {
         const counts: Row = {};
         const which = plain(ask) && plain(ask.select) ? ask.select : relationsOf(table);
@@ -293,6 +298,22 @@ export function memoryDb(
     return out;
   };
 
+  /** Adds a row with its defaults, and the rows of nested creates ({ enrolments: { create } }). */
+  const insert = (table: string, data: Row): Row => {
+    const now = new Date();
+    const start = { id: newId(), createdAt: now, updatedAt: now, ...defaultsOf(table) };
+    const row = applied(start, data, relationsOf(table));
+    all(table).push(row);
+    for (const [key, change] of Object.entries(data)) {
+      const relation = relationsOf(table)[key];
+      if (!relation?.many || !plain(change) || !change.create) continue;
+      for (const child of ([] as Row[]).concat(change.create as Row)) {
+        insert(relation.table, { ...child, [relation.to]: row[relation.from] });
+      }
+    }
+    return row;
+  };
+
   /** where, orderBy, distinct, skip and take, then the shape of each row. */
   const query = (table: string, list: Row[], args: Args = {}) => {
     let found = sorted(
@@ -313,13 +334,7 @@ export function memoryDb(
 
   const table = (name: string) => {
     const where = (args: Args = {}) => all(name).filter((r) => matches(name, r, args.where));
-    const create = (data: Row) => {
-      const now = new Date();
-      const start = { id: newId(), createdAt: now, updatedAt: now, ...defaultsOf(name) };
-      const row = applied(start, data, relationsOf(name));
-      all(name).push(row);
-      return row;
-    };
+    const create = (data: Row) => insert(name, data);
     const one = (args: Args) => {
       const row = where(args)[0];
       if (!row) throw new Error(`No ${name} record found for ${JSON.stringify(args.where)}.`);
@@ -340,13 +355,15 @@ export function memoryDb(
           return [k, numbers.length ? f(numbers) : null];
         }),
       );
+    const without = (fields: Row, key: string) =>
+      Object.fromEntries(Object.entries(fields).filter(([k]) => k !== key));
     const sum = (n: number[]) => n.reduce((a, b) => a + b, 0);
     const aggregate = (found: Row[], args: Args) => ({
       ...(args._count && {
         _count:
           args._count === true
             ? found.length
-            : { _all: found.length, ...pick(found, args._count, (n) => n.length) },
+            : { _all: found.length, ...pick(found, without(args._count, '_all'), (n) => n.length) },
       }),
       ...(args._max && { _max: pick(found, args._max, (n) => Math.max(...n)) }),
       ...(args._min && { _min: pick(found, args._min, (n) => Math.min(...n)) }),
