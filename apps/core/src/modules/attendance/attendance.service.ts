@@ -31,7 +31,7 @@ import { AcademicClient } from '@app/common/clients/academic.client';
 import type { ClassTree } from '@app/common/academic/class-tree';
 import { AuditService } from '@app/common/audit/audit.service';
 import { assertBranchInUse, findBranch } from '@app/common/academic/places';
-import { StudentLookupService } from '../students/student-lookup.service';
+import { StudentsClient } from '@app/common/clients/students.client';
 import { emptyCounts, percentage } from './attendance-rules';
 import { AttendanceSettingsService, EffectiveSettings } from './attendance-settings.service';
 import {
@@ -56,7 +56,7 @@ export class AttendanceService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly academic: AcademicClient,
-    private readonly students: StudentLookupService,
+    private readonly students: StudentsClient,
     private readonly settings: AttendanceSettingsService,
   ) {}
 
@@ -78,7 +78,7 @@ export class AttendanceService {
         throw new NotFoundException('Section not found');
       }
       const students = ctx.year
-        ? await this.students.placedIn(db, ctx.section.id, ctx.year.id, ctx.date)
+        ? await this.students.placedIn(organizationId, ctx.section.id, ctx.year.id, ctx.date)
         : [];
       const ids = students.map((s) => s.studentId);
       const [{ records, byStudent }, leave] = await Promise.all([
@@ -150,7 +150,12 @@ export class AttendanceService {
         }
       }
 
-      const students = await this.students.placedIn(db, ctx.section.id, ctx.year!.id, ctx.date);
+      const students = await this.students.placedIn(
+        organizationId,
+        ctx.section.id,
+        ctx.year!.id,
+        ctx.date,
+      );
       const inSection = new Set(students.map((s) => s.studentId));
       const unknown = dto.entries.filter((e) => !inSection.has(e.studentId));
       if (unknown.length > 0) {
@@ -274,7 +279,12 @@ export class AttendanceService {
             skip('The day is locked');
             continue;
           }
-          const students = await this.students.placedIn(db, classId, ctx.year!.id, ctx.date);
+          const students = await this.students.placedIn(
+            organizationId,
+            classId,
+            ctx.year!.id,
+            ctx.date,
+          );
           const ids = students.map((s) => s.studentId);
           const { records, byStudent } = await this.recordsOfDay(db, ctx, ids);
           if (records.length > 0) {
@@ -336,7 +346,7 @@ export class AttendanceService {
   /** Every version of a student's record for a day (or period), newest first. */
   history(organizationId: string, query: HistoryQuery, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const student = await this.students.find(db, organizationId, query.studentId);
+      const student = await this.students.find(organizationId, query.studentId);
       if (!student || !can(actor, 'attendance.record.view', { branchId: student.branchId })) {
         throw new NotFoundException('Student not found');
       }
@@ -389,7 +399,7 @@ export class AttendanceService {
       ]);
       const [enrolled, records, periodRecords] = await Promise.all([
         year
-          ? this.students.countsBySection(db, branch.id, year.id, date)
+          ? this.students.countsBySection(organizationId, branch.id, year.id, date)
           : new Map<string, number>(),
         db.attendanceRecord.groupBy({
           by: ['classId', 'status'],
@@ -447,8 +457,8 @@ export class AttendanceService {
       });
       const studentIds = [...new Set(records.map((r) => r.studentId))];
       const [students, rollNos] = await Promise.all([
-        this.students.many(db, studentIds),
-        this.students.rollNos(db, section.id, studentIds),
+        this.students.many(organizationId, studentIds),
+        this.students.rollNos(organizationId, section.id, studentIds),
       ]);
       const rows = students
         .map((s) => {
@@ -492,7 +502,7 @@ export class AttendanceService {
   /** One student's attendance over a date range: summary and day by day. */
   studentReport(organizationId: string, studentId: string, query: RangeQuery, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const student = await this.students.find(db, organizationId, studentId);
+      const student = await this.students.find(organizationId, studentId);
       if (!student) throw new NotFoundException('Student not found');
       const place = { branchId: student.branchId };
       if (!can(actor, 'attendance.record.view', place))

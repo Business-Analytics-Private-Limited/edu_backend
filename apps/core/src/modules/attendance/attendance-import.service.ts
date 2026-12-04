@@ -21,7 +21,7 @@ import { assertCan, can, reachOf } from '@app/common/scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
 import { assertBranchInUse, findBranch } from '@app/common/academic/places';
-import { StudentLookupService } from '../students/student-lookup.service';
+import { StudentsClient } from '@app/common/clients/students.client';
 import { readStatus } from './attendance-rules';
 import { AttendanceSettingsService } from './attendance-settings.service';
 import { ImportAttendanceDto, ImportRunsQuery } from './dto/import.dto';
@@ -57,7 +57,7 @@ export class AttendanceImportService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly settings: AttendanceSettingsService,
-    private readonly students: StudentLookupService,
+    private readonly students: StudentsClient,
     private readonly academic: AcademicClient,
   ) {}
 
@@ -77,7 +77,7 @@ export class AttendanceImportService {
         const periods = (await this.settings.periodsOf(db, branch.id)).map((p) => p.number);
 
         const nos = [...new Set(dto.rows.map((r) => r.admissionNo.trim()).filter(Boolean))];
-        const found = await this.students.byAdmissionNos(db, organizationId, nos);
+        const found = await this.students.byAdmissionNos(organizationId, nos);
         const byNo = new Map(found.map((s) => [s.admissionNo.toLowerCase(), s]));
         const days = dto.rows.map((r) => readDay(r.date)).filter((d): d is string => !!d);
         const sorted = [...new Set(days)].sort();
@@ -144,7 +144,7 @@ export class AttendanceImportService {
           }
           seen.add(key);
           const date = parseDay(day)!;
-          const placement = await this.students.placementOn(db, student.id, date);
+          const placement = await this.students.placementOn(organizationId, student.id, date);
           if (!placement) {
             fail('The student was not in a section that day');
             continue;

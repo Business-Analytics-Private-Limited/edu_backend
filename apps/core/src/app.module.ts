@@ -24,7 +24,6 @@ import { AuditModule } from '@app/common/audit/audit.module';
 import { EvaluationModule } from './modules/evaluation/evaluation.module';
 import { HealthModule } from './modules/health/health.module';
 import { PortalModule } from './modules/portal/portal.module';
-import { StudentsModule } from './modules/students/students.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PrismaService } from './prisma/prisma.service';
 
@@ -44,7 +43,6 @@ import { PrismaService } from './prisma/prisma.service';
 
     // Features
     HealthModule,
-    StudentsModule,
     AttendanceModule,
     EvaluationModule,
     PortalModule,

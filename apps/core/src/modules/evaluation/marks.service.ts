@@ -23,6 +23,7 @@
  * Permissions, at the student's / section's branch: evaluation.marks.view (grid, results),
  * .enter (save by hand), .import (upload). A LOCKED exam takes no marks.
  */
+import { StudentsClient } from '@app/common/clients/students.client';
 import { AcademicClient } from '@app/common/clients/academic.client';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
@@ -147,6 +148,7 @@ export class MarksService {
     private readonly tenant: TenantClient,
     private readonly identity: IdentityClient,
     private readonly academic: AcademicClient,
+    private readonly students: StudentsClient,
   ) {}
 
   /** A section's grid: its students (roll order) and their marks per subject. */
@@ -156,7 +158,8 @@ export class MarksService {
       const section = this.sectionOf(ctx.sections, sectionId);
       assertCan(actor, 'evaluation.marks.view', { branchId: section.branchId });
       const participants = await participantsOf(
-        db,
+        this.students,
+        organizationId,
         ctx.exam,
         ctx.sections.map((s) => s.id),
       );
@@ -198,7 +201,8 @@ export class MarksService {
       const section = this.sectionOf(ctx.sections, dto.sectionId);
       assertCan(actor, 'evaluation.marks.enter', { branchId: section.branchId });
       const participants = await participantsOf(
-        db,
+        this.students,
+        organizationId,
         ctx.exam,
         ctx.sections.map((s) => s.id),
       );
@@ -309,7 +313,8 @@ export class MarksService {
 
         // 2. Each row: who it is, may we, and its values.
         const participants = await participantsOf(
-          db,
+          this.students,
+          organizationId,
           ctx.exam,
           ctx.sections.map((s) => s.id),
         );
@@ -321,12 +326,9 @@ export class MarksService {
           String(r[admissionHeading] ?? '').trim();
         const numbers = dto.rows.map(admissionOf).filter(Boolean);
         const known = new Set(
-          (
-            await db.student.findMany({
-              where: { organizationId, admissionNo: { in: numbers, mode: 'insensitive' } },
-              select: { admissionNo: true },
-            })
-          ).map((s) => s.admissionNo.toUpperCase()),
+          (await this.students.byAdmissionNos(organizationId, numbers, true)).map((s) =>
+            s.admissionNo.toUpperCase(),
+          ),
         );
         const has = await this.existingMarks(db, examId);
         const seen = new Set<string>();
@@ -453,7 +455,7 @@ export class MarksService {
           branchId: this.sectionOf(ctx.sections, sectionId).branchId,
         });
       }
-      const { rows, examRank, sectionRank } = await computeResults(db, ctx);
+      const { rows, examRank, sectionRank } = await computeResults(db, this.students, ctx);
       const shownIds = new Set(shown.map((s) => s.id));
       const label = new Map(ctx.sections.map((s) => [s.id, s.label]));
       const students = rows
@@ -645,11 +647,12 @@ async function cellsOf(db: Db, examId: string, studentIds: string[], subjects: E
  * complete marks get one), so they are the same whoever looks: results, report cards,
  * overviews and the portal all use this.
  */
-export async function computeResults(db: Db, ctx: ExamContext) {
+export async function computeResults(db: Db, students: StudentsClient, ctx: ExamContext) {
   const participants = [
     ...(
       await participantsOf(
-        db,
+        students,
+        ctx.exam.organizationId,
         ctx.exam,
         ctx.sections.map((s) => s.id),
       )

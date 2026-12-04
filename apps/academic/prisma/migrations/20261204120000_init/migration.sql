@@ -204,6 +204,13 @@ ALTER TABLE "holidays" ADD CONSTRAINT "holidays_branch_id_fkey" FOREIGN KEY ("br
 
 
 -- =================================================================================================
+-- RULES PRISMA CAN'T WRITE (copied from core's migrations, ADR-0019, ADR-0030)
+-- =================================================================================================
+ALTER TABLE "academic_years" ADD CONSTRAINT "academic_years_dates_check" CHECK ("starts_on" < "ends_on");
+ALTER TABLE "classes" ADD CONSTRAINT "classes_level_check" CHECK ("level" BETWEEN 1 AND 6);
+ALTER TABLE "holidays" ADD CONSTRAINT "holidays_dates_check" CHECK ("starts_on" <= "ends_on");
+
+-- =================================================================================================
 -- ACCESS RIGHTS (written by hand; the same in every service's first migration, ADR-0040)
 -- The service connects as edu_app: it may read and write rows, but not change tables.
 -- =================================================================================================

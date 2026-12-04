@@ -20,7 +20,7 @@ import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditActor, AuditService } from '@app/common/audit/audit.service';
-import { StudentLookupService } from '../students/student-lookup.service';
+import { StudentsClient } from '@app/common/clients/students.client';
 import { AlertSender } from './alert-sender';
 import { emptyCounts, percentage } from './attendance-rules';
 import { AttendanceSettingsService } from './attendance-settings.service';
@@ -37,7 +37,7 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly settings: AttendanceSettingsService,
-    private readonly students: StudentLookupService,
+    private readonly students: StudentsClient,
     private readonly sender: AlertSender,
     private readonly events: EventEmitter2,
     private readonly config: ConfigService,
@@ -126,7 +126,7 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
           const month = parseDay(`${today.slice(0, 8)}01`)!;
           const until = parseDay(today)!;
           const from = addDays(until, -29);
-          const students = await this.students.activeAt(db, organizationId, [branch], until);
+          const students = await this.students.activeAt(organizationId, [branch], until);
           const ids = students.map((s) => s.id);
           if (!ids.length) continue;
           const records = await db.attendanceRecord.groupBy({
@@ -151,7 +151,7 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
           if (!low.length) continue;
           const [contacts, existing] = await Promise.all([
             this.students.contactsOf(
-              db,
+              organizationId,
               low.map((x) => x.student.id),
             ),
             db.attendanceAlert.findMany({

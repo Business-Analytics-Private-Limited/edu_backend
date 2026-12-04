@@ -22,7 +22,7 @@ import { assertCan, can, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
 import { assertBranchInUse } from '@app/common/academic/places';
-import { StudentLookupService } from '../students/student-lookup.service';
+import { StudentsClient } from '@app/common/clients/students.client';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { AttendanceSettingsService } from './attendance-settings.service';
 import { CreateLeaveDto, DecideLeaveDto, LeaveQuery, PortalLeaveDto } from './dto/leave.dto';
@@ -35,7 +35,7 @@ export class LeaveService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly settings: AttendanceSettingsService,
-    private readonly students: StudentLookupService,
+    private readonly students: StudentsClient,
     private readonly staff: IdentityClient,
     private readonly events: EventEmitter2,
     private readonly academic: AcademicClient,
@@ -46,7 +46,7 @@ export class LeaveService {
     return this.prisma.forOrganization(organizationId, async (db) => {
       if (dto.person === 'STUDENT') {
         if (!dto.studentId) throw new BadRequestException('Choose the student');
-        const student = await this.students.find(db, organizationId, dto.studentId);
+        const student = await this.students.find(organizationId, dto.studentId);
         if (!student) throw new NotFoundException('Student not found');
         assertCan(actor, 'attendance.leave.request', { branchId: student.branchId });
         return this.insert(db, organizationId, actor, dto, {
@@ -78,7 +78,7 @@ export class LeaveService {
   createForPortal(actor: CurrentUser, studentId: string, dto: PortalLeaveDto) {
     const organizationId = actor.organizationId!;
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const student = await this.students.find(db, organizationId, studentId);
+      const student = await this.students.find(organizationId, studentId);
       if (!student) throw new NotFoundException('Student not found');
       return this.insert(db, organizationId, actor, dto, {
         person: 'STUDENT',
@@ -328,7 +328,7 @@ export class LeaveService {
     for (const day of days) {
       const date = parseDay(day)!;
       if (request.person === 'STUDENT') {
-        const placement = await this.students.placementOn(db, request.studentId!, date);
+        const placement = await this.students.placementOn(organizationId, request.studentId!, date);
         if (!placement) continue;
         const current = (await currentRecords(db, [request.studentId!], date, 0)).get(
           request.studentId!,

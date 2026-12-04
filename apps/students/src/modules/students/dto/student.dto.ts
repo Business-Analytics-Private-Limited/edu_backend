@@ -12,7 +12,7 @@ import {
   ReservationCategory,
   Residence,
   StudentStatus,
-} from '@prisma/client';
+} from '@eduplatform/prisma-students';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,

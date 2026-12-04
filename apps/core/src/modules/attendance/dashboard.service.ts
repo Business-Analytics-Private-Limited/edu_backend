@@ -20,7 +20,7 @@ import type { CurrentUser } from '@app/common/current-user';
 import { canSomewhere, Reach, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AcademicClient } from '@app/common/clients/academic.client';
-import { StudentLookupService } from '../students/student-lookup.service';
+import { StudentsClient } from '@app/common/clients/students.client';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { emptyCounts, percentage } from './attendance-rules';
 import { AttendanceSettingsService } from './attendance-settings.service';
@@ -41,7 +41,7 @@ export class DashboardService {
     private readonly prisma: PrismaService,
     private readonly academic: AcademicClient,
     private readonly staff: IdentityClient,
-    private readonly students: StudentLookupService,
+    private readonly students: StudentsClient,
     private readonly settings: AttendanceSettingsService,
     private readonly tenant: TenantClient,
   ) {}
@@ -121,7 +121,7 @@ export class DashboardService {
         _count: { _all: true },
       }),
       year
-        ? this.students.countsAtBranches(db, ids, year.id, date)
+        ? this.students.countsAtBranches(organizationId, ids, year.id, date)
         : Promise.resolve([] as { branchId: string; classId: string; count: number }[]),
       Promise.all(branches.map((b) => this.settings.dayInfo(db, organizationId, b.id, date))),
     ]);

@@ -21,10 +21,6 @@ const ALLOWED: Record<string, string> = {
   'evaluation/marks.service.ts :: writeMarks': 'part of save and upload marks, which log',
   'evaluation/grading-schemes.service.ts :: clearDefault':
     'part of create / update grading scheme, which log',
-  'students/admission-numbers.ts :: admissionNumberFor': 'part of admission / import, which log',
-  'students/students.service.ts :: moveCurrent': 'part of section / branch change, which log',
-  'students/guardians.service.ts :: link': 'called by admit and add guardian, which log',
-  'students/guardians.service.ts :: clearPrimary': 'called by add / update guardian, which log',
 };
 
-describeAuditCoverage(__dirname, ALLOWED, 50);
+describeAuditCoverage(__dirname, ALLOWED, 40);

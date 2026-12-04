@@ -8,7 +8,7 @@ import { AcademicClient } from '@app/common/clients/academic.client';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma } from '@eduplatform/prisma-students';
 import type { CurrentUser } from '@app/common/current-user';
 import { reachOf } from '@app/common/scope';
 import type { Db } from '../../prisma/prisma.service';

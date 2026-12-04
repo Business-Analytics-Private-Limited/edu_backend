@@ -9,13 +9,22 @@ import { PromotionsService } from './promotions.service';
 import { StudentsController } from './students.controller';
 import { StudentsService } from './students.service';
 import { StudentLookupService } from './student-lookup.service';
+import { InternalLookupsController } from './internal-lookups.controller';
+import { PortalAccessController } from './portal-access.controller';
+import { PortalAccessService } from './portal-access.service';
 
 /**
  * The Students module (ADR-0020): admission, profile, status, guardians, enrolments, promotion
- * and shuffle.
+ * and shuffle, documents, and the staff's side of portal logins (ADR-0022).
  */
 @Module({
-  controllers: [StudentsController, DocumentsController, InternalStudentsController],
+  controllers: [
+    StudentsController,
+    DocumentsController,
+    PortalAccessController,
+    InternalStudentsController,
+    InternalLookupsController,
+  ],
   providers: [
     StudentsService,
     GuardiansService,
@@ -24,8 +33,7 @@ import { StudentLookupService } from './student-lookup.service';
     ImportService,
     DocumentsService,
     StudentLookupService,
+    PortalAccessService,
   ],
-  // How other modules read students (ADR-0039).
-  exports: [StudentLookupService],
 })
 export class StudentsModule {}

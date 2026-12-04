@@ -13,7 +13,7 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { IsOptional, IsUUID } from 'class-validator';
 import { ApiExcludeController } from '@nestjs/swagger';
-import type { Prisma } from '@prisma/client';
+import type { Prisma } from '@eduplatform/prisma-students';
 import { InternalOnly } from '@app/common/decorators/access.decorators';
 import { DashboardQuery } from '@app/common/dto/internal.dto';
 import { PrismaService } from '../../prisma/prisma.service';

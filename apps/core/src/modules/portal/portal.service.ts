@@ -11,32 +11,16 @@
  *
  * Any other student id gives 404, exactly as if it didn't exist.
  */
+import { StudentsClient } from '@app/common/clients/students.client';
 import { AcademicClient } from '@app/common/clients/academic.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CurrentUser } from '@app/common/current-user';
-import { PrismaService } from '../../prisma/prisma.service';
 import { AttendanceReader } from '../attendance/attendance-reader.service';
 import { LeaveService } from '../attendance/leave.service';
 import { PortalLeaveDto } from '../attendance/dto/leave.dto';
 import { ReportCardsService } from '../evaluation/report-cards.service';
 import { PortalRangeQuery } from './dto/portal.dto';
-
-/** What a parent or student may see of a student. */
-const STUDENT_FIELDS = {
-  id: true,
-  fullName: true,
-  surname: true,
-  admissionNo: true,
-  dateOfBirth: true,
-  status: true,
-  branchId: true,
-  enrolments: {
-    orderBy: [{ enrolledOn: 'desc' as const }, { createdAt: 'desc' as const }],
-    take: 1,
-    select: { rollNo: true, classId: true, academicYearId: true },
-  },
-};
 
 type PortalStudent = {
   branchId: string;
@@ -46,51 +30,32 @@ type PortalStudent = {
 @Injectable()
 export class PortalService {
   constructor(
-    private readonly prisma: PrismaService,
     private readonly reportCards: ReportCardsService,
     private readonly attendanceReader: AttendanceReader,
     private readonly leave: LeaveService,
     private readonly tenant: TenantClient,
     private readonly academic: AcademicClient,
+    private readonly students: StudentsClient,
   ) {}
 
-  me(actor: CurrentUser) {
-    return this.prisma.forOrganization(actor.organizationId!, async (db) => {
-      const students = await db.student.findMany({
-        where: { id: { in: actor.studentIds } },
-        select: STUDENT_FIELDS,
-        orderBy: { fullName: 'asc' },
-      });
-      return {
-        name: actor.name,
-        kind: actor.kind,
-        attendance: actor.enabledModules.includes('attendance'),
-        results: actor.enabledModules.includes('evaluation'),
-        students: await this.withPlacement(actor.organizationId!, students),
-      };
-    });
+  async me(actor: CurrentUser) {
+    // Students are kept by the Students service.
+    const students = await this.students.portalStudents(actor.organizationId!, actor.studentIds);
+    return {
+      name: actor.name,
+      kind: actor.kind,
+      attendance: actor.enabledModules.includes('attendance'),
+      results: actor.enabledModules.includes('evaluation'),
+      students: await this.withPlacement(actor.organizationId!, students),
+    };
   }
 
-  student(actor: CurrentUser, studentId: string) {
+  async student(actor: CurrentUser, studentId: string) {
     this.checkLinked(actor, studentId);
-    return this.prisma.forOrganization(actor.organizationId!, async (db) => {
-      const student = await db.student.findFirst({
-        where: { id: studentId },
-        select: {
-          ...STUDENT_FIELDS,
-          guardians: {
-            select: {
-              relation: true,
-              isPrimary: true,
-              guardian: { select: { fullName: true, phone: true } },
-            },
-          },
-        },
-      });
-      if (!student) throw new NotFoundException('Student not found');
-      const [shown] = await this.withPlacement(actor.organizationId!, [student]);
-      return shown;
-    });
+    const [student] = await this.students.portalStudents(actor.organizationId!, [studentId], true);
+    if (!student) throw new NotFoundException('Student not found');
+    const [shown] = await this.withPlacement(actor.organizationId!, [student]);
+    return shown;
   }
 
   attendance(actor: CurrentUser, studentId: string, query: PortalRangeQuery) {

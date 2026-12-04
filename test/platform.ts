@@ -14,6 +14,7 @@ import { createApp as createAudit } from '../apps/audit/src/app';
 import { createApp as createCore } from '../apps/core/src/app';
 import { createApp as createFiles } from '../apps/files/src/app';
 import { createApp as createIdentity } from '../apps/identity/src/app';
+import { createApp as createStudents } from '../apps/students/src/app';
 import { createApp as createTenant } from '../apps/tenant/src/app';
 
 type AppFactory = (options: { logger?: false }) => Promise<INestApplication>;
@@ -23,6 +24,7 @@ const factories: Record<string, AppFactory> = {
   tenant: createTenant,
   identity: createIdentity,
   academic: createAcademic,
+  students: createStudents,
   files: createFiles,
   audit: createAudit,
 };

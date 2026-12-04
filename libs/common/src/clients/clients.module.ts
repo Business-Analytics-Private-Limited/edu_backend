@@ -4,6 +4,7 @@
  */
 import { Global, Module } from '@nestjs/common';
 import { AcademicClient } from './academic.client';
+import { AttendanceClient } from './attendance.client';
 import { EvaluationClient } from './evaluation.client';
 import { FilesClient } from './files.client';
 import { IdentityClient } from './identity.client';
@@ -18,6 +19,7 @@ const CLIENTS = [
   AcademicClient,
   StudentsClient,
   EvaluationClient,
+  AttendanceClient,
   FilesClient,
 ];
 

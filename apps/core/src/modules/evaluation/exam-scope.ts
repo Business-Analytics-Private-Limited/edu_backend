@@ -5,7 +5,8 @@
  * at one branch or at every branch (`exam.branchId` empty):
  *
  *   sectionsOf(tree, exam, level)   the active sections under that part, at that branch / all
- *   participantsOf(db, exam, ids)   the students placed in those sections during the exam
+ *   participantsOf(students, organizationId, exam, ids)   the students placed in those sections
+ *                                   during the exam (StudentsClient)
  *
  *   subjectsBySection(links, tree, sections, subjectIds)   links: AcademicClient.classSubjects
  *                                   which of the exam's subjects each section has
@@ -21,7 +22,7 @@
  *     every section.
  */
 import type { Exam } from '@prisma/client';
-import type { Db } from '../../prisma/prisma.service';
+import type { StudentsClient } from '@app/common/clients/students.client';
 import type { ClassTree } from '@app/common/academic/class-tree';
 
 export interface ExamSection {
@@ -58,34 +59,23 @@ export function sectionsOf(tree: ClassTree, exam: ExamPlace, sectionLevel: numbe
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** The students of these sections during the exam, by student id. */
+/** The students of these sections during the exam, by student id (kept by Students). */
 export async function participantsOf(
-  db: Db,
+  students: StudentsClient,
+  organizationId: string,
   exam: Pick<Exam, 'academicYearId' | 'startsOn' | 'endsOn'>,
   sectionIds: string[],
 ): Promise<Map<string, Participant>> {
-  const placements = await db.enrolment.findMany({
-    where: {
-      academicYearId: exam.academicYearId,
-      classId: { in: sectionIds },
-      enrolledOn: { lte: exam.endsOn },
-      OR: [{ endedOn: null }, { endedOn: { gte: exam.startsOn } }],
-    },
-    include: { student: { select: { id: true, admissionNo: true, fullName: true } } },
-    orderBy: { enrolledOn: 'asc' },
-  });
+  const placements = await students.placementsDuring(
+    organizationId,
+    exam.academicYearId,
+    sectionIds,
+    exam.startsOn,
+    exam.endsOn,
+  );
   const byStudent = new Map<string, Participant>();
-  for (const p of placements) {
-    // Later placements replace earlier ones: the student counts in their latest section.
-    byStudent.set(p.studentId, {
-      studentId: p.studentId,
-      admissionNo: p.student.admissionNo,
-      fullName: p.student.fullName,
-      rollNo: p.rollNo,
-      classId: p.classId,
-      branchId: p.branchId,
-    });
-  }
+  // Later placements replace earlier ones: the student counts in their latest section.
+  for (const p of placements) byStudent.set(p.studentId, p);
   return byStudent;
 }
 

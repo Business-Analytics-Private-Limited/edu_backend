@@ -17,7 +17,7 @@ import type {
   PreviousBoard,
   ReservationCategory,
   Residence,
-} from '@prisma/client';
+} from '@eduplatform/prisma-students';
 import { Transform } from 'class-transformer';
 import { registerDecorator, type ValidationOptions } from 'class-validator';
 

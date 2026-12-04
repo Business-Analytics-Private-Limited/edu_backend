@@ -66,6 +66,12 @@
       "root": "apps/academic",
       "entryFile": "main",
       "sourceRoot": "apps/academic/src"
+    },
+    "students": {
+      "type": "application",
+      "root": "apps/students",
+      "entryFile": "main",
+      "sourceRoot": "apps/students/src"
     }
   }
 }

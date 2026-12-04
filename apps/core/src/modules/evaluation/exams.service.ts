@@ -19,6 +19,7 @@
  * subjectsBySection in exam-scope.ts, with its two fallbacks for half-finished set-ups).
  * Each subject may carry a "portion" note: what the exam covers ("Ch 1-4, Trigonometry").
  */
+import { StudentsClient } from '@app/common/clients/students.client';
 import { AcademicClient } from '@app/common/clients/academic.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
@@ -140,6 +141,7 @@ export class ExamsService {
     private readonly audit: AuditService,
     private readonly tenant: TenantClient,
     private readonly academic: AcademicClient,
+    private readonly students: StudentsClient,
   ) {}
 
   /** The exams the user may see, newest first. */
@@ -202,7 +204,8 @@ export class ExamsService {
           ? this.academic.branches(organizationId, [exam.branchId]).then(([b]) => b ?? null)
           : null,
         participantsOf(
-          db,
+          this.students,
+          organizationId,
           exam,
           sections.map((s) => s.id),
         ),

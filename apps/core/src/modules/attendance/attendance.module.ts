@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { StudentsModule } from '../students/students.module';
 import { AlertSender } from './alert-sender';
 import { AlertsService } from './alerts.service';
 import { AttendanceImportService } from './attendance-import.service';
@@ -18,6 +17,7 @@ import { SetupController } from './setup.controller';
 import { StaffAttendanceService } from './staff-attendance.service';
 import { StaffLeaveController } from './staff-leave.controller';
 import { SuperAdminAttendanceController } from './super-admin-attendance.controller';
+import { InternalAttendanceController } from './internal-attendance.controller';
 
 /**
  * The Attendance module (ADR-0021, ADR-0039): one self-contained module. It reads students,
@@ -25,7 +25,6 @@ import { SuperAdminAttendanceController } from './super-admin-attendance.control
  * modules read attendance only through AttendanceReader (and LeaveService for portal leave).
  */
 @Module({
-  imports: [StudentsModule],
   controllers: [
     AttendanceController,
     SetupController,
@@ -33,6 +32,7 @@ import { SuperAdminAttendanceController } from './super-admin-attendance.control
     DevicesController,
     DeviceApiController,
     SuperAdminAttendanceController,
+    InternalAttendanceController,
   ],
   providers: [
     AttendanceService,

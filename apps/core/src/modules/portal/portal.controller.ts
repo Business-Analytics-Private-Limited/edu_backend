@@ -10,14 +10,12 @@
  *   GET    /api/v1/portal/students/:id/exams/:examId
  *   GET    /api/v1/portal/students/:id/exams/:examId/report-card     (PDF)
  *
- * For staff, on a student's page (students.student.update at the student's branch):
- *   POST   /api/v1/students/:id/portal-access            give the student or a guardian a login
- *   DELETE /api/v1/students/:id/portal-access/:userId    remove it
+ * Staff give and remove portal logins on a student's page: Students service
+ * (portal-access.controller.ts).
  */
 import {
   Body,
   Controller,
-  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -29,21 +27,17 @@ import {
 import { ApiBearerAuth, ApiProduces, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import type { CurrentUser as CurrentUserType } from '@app/common/current-user';
-import { PortalUser, RequirePermission } from '@app/common/decorators/access.decorators';
-import { CurrentUser, OrganizationId } from '@app/common/decorators/current-user.decorator';
+import { PortalUser } from '@app/common/decorators/access.decorators';
+import { CurrentUser } from '@app/common/decorators/current-user.decorator';
 import { PortalLeaveDto } from '../attendance/dto/leave.dto';
-import { GrantPortalAccessDto, PortalRangeQuery } from './dto/portal.dto';
-import { PortalAccessService } from './portal-access.service';
+import { PortalRangeQuery } from './dto/portal.dto';
 import { PortalService } from './portal.service';
 
 @ApiTags('Portal')
 @ApiBearerAuth()
 @Controller()
 export class PortalController {
-  constructor(
-    private readonly portal: PortalService,
-    private readonly access: PortalAccessService,
-  ) {}
+  constructor(private readonly portal: PortalService) {}
 
   // --- For parents and students ------------------------------------------------------------------
 
@@ -112,29 +106,5 @@ export class PortalController {
       'Cache-Control': 'private, no-store',
     });
     return new StreamableFile(pdf);
-  }
-
-  // --- For staff -----------------------------------------------------------------------------------
-
-  @Post('students/:id/portal-access')
-  @RequirePermission('students.student.update')
-  grant(
-    @OrganizationId() organizationId: string,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: GrantPortalAccessDto,
-    @CurrentUser() user: CurrentUserType,
-  ) {
-    return this.access.grant(organizationId, id, body, user);
-  }
-
-  @Delete('students/:id/portal-access/:userId')
-  @RequirePermission('students.student.update')
-  revoke(
-    @OrganizationId() organizationId: string,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Param('userId', ParseUUIDPipe) userId: string,
-    @CurrentUser() user: CurrentUserType,
-  ) {
-    return this.access.revoke(organizationId, id, userId, user);
   }
 }

@@ -16,7 +16,7 @@ import { assertCan, can, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
 import { assertBranchInUse, findBranch } from '@app/common/academic/places';
-import { StudentLookupService } from '../students/student-lookup.service';
+import { StudentsClient } from '@app/common/clients/students.client';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { CreateDeviceDto, DeviceUserDto, PunchesQuery, UpdateDeviceDto } from './dto/devices.dto';
 import { hashSecret, newSecret } from './device-keys';
@@ -37,7 +37,7 @@ export class DevicesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly students: StudentLookupService,
+    private readonly students: StudentsClient,
     private readonly staff: IdentityClient,
     private readonly punches: PunchesService,
     private readonly academic: AcademicClient,
@@ -168,7 +168,7 @@ export class DevicesService {
         let personName: string;
         if (dto.person === 'STUDENT') {
           const student = dto.studentId
-            ? await this.students.find(db, organizationId, dto.studentId)
+            ? await this.students.find(organizationId, dto.studentId)
             : null;
           if (!student || student.branchId !== dto.branchId) {
             throw new BadRequestException('Choose a student of this branch');

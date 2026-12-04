@@ -12,6 +12,7 @@
  *
  * Cards show what the results screen shows (computeResults), so ranks and grades always agree.
  */
+import { StudentsClient } from '@app/common/clients/students.client';
 import { AcademicClient } from '@app/common/clients/academic.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
@@ -45,6 +46,7 @@ export class ReportCardsService {
     private readonly files: FilesClient,
     private readonly tenant: TenantClient,
     private readonly academic: AcademicClient,
+    private readonly students: StudentsClient,
   ) {}
 
   // --- settings ------------------------------------------------------------------------------------
@@ -255,7 +257,7 @@ export class ReportCardsService {
     });
     if (!exam) return null;
     const ctx = await portalContext(db, this.tenant, this.academic, organizationId, examId);
-    const { rows, sectionRank } = await computeResults(db, ctx);
+    const { rows, sectionRank } = await computeResults(db, this.students, ctx);
     const r = rows.find((row) => row.studentId === studentId);
     if (!r) return null;
     return {
@@ -299,7 +301,7 @@ export class ReportCardsService {
     ctx: ExamContext,
     wanted: (p: { studentId: string; classId: string; branchId: string }) => boolean,
   ) {
-    const { rows, examRank, sectionRank } = await computeResults(db, ctx);
+    const { rows, examRank, sectionRank } = await computeResults(db, this.students, ctx);
     const chosen = rows
       .filter(wanted)
       .sort(

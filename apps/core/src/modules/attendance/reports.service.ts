@@ -19,7 +19,7 @@ import { assertCan } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AcademicClient } from '@app/common/clients/academic.client';
 import { findBranch } from '@app/common/academic/places';
-import { StudentLookupService } from '../students/student-lookup.service';
+import { StudentsClient } from '@app/common/clients/students.client';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { Counts, emptyCounts, percentage, SHORT } from './attendance-rules';
 import { AttendanceSettingsService } from './attendance-settings.service';
@@ -66,7 +66,7 @@ export class ReportsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly academic: AcademicClient,
-    private readonly students: StudentLookupService,
+    private readonly students: StudentsClient,
     private readonly staff: IdentityClient,
     private readonly settings: AttendanceSettingsService,
   ) {}
@@ -125,7 +125,7 @@ export class ReportsService {
     ]);
     const [enrolled, records] = await Promise.all([
       year
-        ? this.students.countsBySection(ctx.db, ctx.branch.id, year.id, date)
+        ? this.students.countsBySection(ctx.organizationId, ctx.branch.id, year.id, date)
         : new Map<string, number>(),
       ctx.db.attendanceRecord.findMany({
         where: { branchId: ctx.branch.id, date, period: 0, isCurrent: true },
@@ -176,13 +176,15 @@ export class ReportsService {
     // record there that month.
     const lastDay = to < parse(ctx.today) ? to : parse(ctx.today);
     const year = await this.academic.yearOn(ctx.organizationId, lastDay);
-    const placed = year ? await this.students.placedIn(ctx.db, section.id, year.id, lastDay) : [];
+    const placed = year
+      ? await this.students.placedIn(ctx.organizationId, section.id, year.id, lastDay)
+      : [];
     const ids = [
       ...new Set([...placed.map((p) => p.studentId), ...records.map((r) => r.studentId)]),
     ];
     const [people, rolls] = await Promise.all([
-      this.students.many(ctx.db, ids),
-      this.students.rollNos(ctx.db, section.id, ids),
+      this.students.many(ctx.organizationId, ids),
+      this.students.rollNos(ctx.organizationId, section.id, ids),
     ]);
     const days = eachDay(from, to).map(isoDay);
     const rows = people
@@ -234,7 +236,7 @@ export class ReportsService {
       select: { studentId: true, classId: true, status: true, date: true },
     });
     const ids = [...new Set(records.map((r) => r.studentId))];
-    const people = await this.students.many(ctx.db, ids);
+    const people = await this.students.many(ctx.organizationId, ids);
     let rows = people.map((p) => {
       const mine = records.filter((r) => r.studentId === p.id);
       const latest = mine.reduce((a, b) => (b.date > a.date ? b : a), mine[0]);

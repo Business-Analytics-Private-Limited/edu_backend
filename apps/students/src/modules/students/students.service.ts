@@ -25,8 +25,8 @@ import { AcademicClient } from '@app/common/clients/academic.client';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { Prisma } from '@prisma/client';
+import { AttendanceClient } from '@app/common/clients/attendance.client';
+import { Prisma } from '@eduplatform/prisma-students';
 import type { CurrentUser } from '@app/common/current-user';
 import { paginated, toSkipTake } from '@app/common/pagination';
 import { assertCan, can } from '@app/common/scope';
@@ -85,7 +85,7 @@ export class StudentsService {
     private readonly audit: AuditService,
     private readonly guardians: GuardiansService,
     private readonly files: FilesClient,
-    private readonly events: EventEmitter2,
+    private readonly attendance: AttendanceClient,
     private readonly tenant: TenantClient,
     private readonly identity: IdentityClient,
     private readonly academic: AcademicClient,
@@ -458,9 +458,13 @@ export class StudentsService {
       const existing = await findVisibleStudent(db, organizationId, id, actor);
       const place = placeOf(existing);
       assertCan(actor, 'students.student.delete', place);
-      // Other modules may refuse (e.g. Attendance: the student has attendance on record). They
-      // answer through this event instead of Students reading their tables (ADR-0039).
-      await this.events.emitAsync('student.deleting', { organizationId, studentId: id });
+      // Attendance keeps its own records (ADR-0039): a student with attendance is marked as
+      // left instead.
+      if ((await this.attendance.studentRecordCount(organizationId, id)) > 0) {
+        throw new BadRequestException(
+          'This student has attendance on record; mark them as left instead',
+        );
+      }
       const documents = await db.studentDocument.findMany({
         where: { studentId: id },
         select: { fileId: true },

@@ -171,6 +171,19 @@ ALTER TABLE "login_sessions" ADD CONSTRAINT "login_sessions_user_id_fkey" FOREIG
 
 
 -- =================================================================================================
+-- RULES PRISMA CAN'T WRITE (copied from core's migrations, ADR-0022, ADR-0028)
+-- =================================================================================================
+-- Staff have no link; a parent's login links a guardian, a student's login the student.
+ALTER TABLE "users" ADD CONSTRAINT "users_kind_link_check" CHECK (
+  ("kind" = 'STAFF' AND "guardian_id" IS NULL AND "student_id" IS NULL)
+  OR ("kind" = 'PARENT' AND "guardian_id" IS NOT NULL AND "student_id" IS NULL)
+  OR ("kind" = 'STUDENT' AND "student_id" IS NOT NULL AND "guardian_id" IS NULL)
+);
+-- A session belongs to a super admin or to a user, never both.
+ALTER TABLE "login_sessions" ADD CONSTRAINT "login_sessions_one_account"
+  CHECK (("super_admin_id" IS NULL) <> ("user_id" IS NULL));
+
+-- =================================================================================================
 -- ACCESS RIGHTS (written by hand; the same in every service's first migration, ADR-0040)
 -- The service connects as edu_app: it may read and write rows, but not change tables.
 -- =================================================================================================

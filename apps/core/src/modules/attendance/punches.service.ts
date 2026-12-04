@@ -24,7 +24,7 @@ import type { AttendanceDevice, AttendanceDeviceUser } from '@prisma/client';
 import { timingSafeEqual } from 'crypto';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
-import { StudentLookupService } from '../students/student-lookup.service';
+import { StudentsClient } from '@app/common/clients/students.client';
 import { atLocalTime, localDay, mergeWins, statusFromPunches } from './attendance-rules';
 import { AttendanceSettingsService, EffectiveSettings } from './attendance-settings.service';
 import { hashSecret } from './device-keys';
@@ -50,7 +50,7 @@ export class PunchesService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly settings: AttendanceSettingsService,
-    private readonly students: StudentLookupService,
+    private readonly students: StudentsClient,
     private readonly tenant: TenantClient,
   ) {}
 
@@ -248,7 +248,7 @@ export class PunchesService {
     const times = punches.map((p) => p.punchedAt);
 
     if (mapping.person === 'STUDENT') {
-      const placement = await this.students.placementOn(db, mapping.studentId!, date);
+      const placement = await this.students.placementOn(organizationId, mapping.studentId!, date);
       if (!placement || placement.branchId !== mapping.branchId) {
         return ignore('The student was not in a section of this branch that day');
       }

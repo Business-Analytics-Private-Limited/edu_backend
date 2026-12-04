@@ -27,7 +27,7 @@ import { AcademicClient } from '@app/common/clients/academic.client';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma } from '@eduplatform/prisma-students';
 import { plainToInstance, Type } from 'class-transformer';
 import {
   IsArray,
