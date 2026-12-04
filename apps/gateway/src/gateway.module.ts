@@ -4,12 +4,13 @@
  */
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ServiceClient } from '@app/common/clients/service-client';
 import { CallerContextService } from './caller-context.service';
 import { GatewayService } from './gateway.service';
 import { RouteTableService } from './route-table.service';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true })],
-  providers: [RouteTableService, CallerContextService, GatewayService],
+  providers: [ServiceClient, RouteTableService, CallerContextService, GatewayService],
 })
 export class GatewayModule {}

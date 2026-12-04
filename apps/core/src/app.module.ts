@@ -4,7 +4,7 @@
  * Every request goes through, in this order:
  *   1. RequestLoggerMiddleware   logs the request
  *   2. ThrottlerGuard            too many requests from one address? → 429
- *   3. JwtAuthGuard              logged in? (token checked)            → 401
+ *   3. CallerGuard               who is calling? (sent by the gateway) → 401
  *   4. AccessGuard               allowed? (the endpoint's decorator)   → 403
  *   5. the controller method → its service → the database
  *
@@ -17,7 +17,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AccessGuard } from '@app/common/guards/access.guard';
-import { JwtAuthGuard } from '@app/common/guards/jwt-auth.guard';
+import { CallerGuard } from '@app/common/guards/caller.guard';
 import { RequestLoggerMiddleware } from '@app/common/middleware/request-logger.middleware';
 import { AcademicModule } from './modules/academic/academic.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
@@ -62,7 +62,7 @@ import { PrismaModule } from './prisma/prisma.module';
   providers: [
     // Guards run before every endpoint, in this order.
     { provide: APP_GUARD, useClass: ThrottlerGuard },
-    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: CallerGuard },
     { provide: APP_GUARD, useClass: AccessGuard },
   ],
 })

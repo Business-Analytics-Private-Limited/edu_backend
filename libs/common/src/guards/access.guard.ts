@@ -23,7 +23,16 @@ export class AccessGuard implements CanActivate {
     if (!rule) throw new ForbiddenException('This endpoint has no access rule');
     if (rule.kind === 'public') return true;
 
-    const user: CurrentUser = context.switchToHttp().getRequest().user;
+    const request = context.switchToHttp().getRequest();
+    // Internal endpoints: any part of the backend (a service, or a service acting for a person).
+    if (rule.kind === 'internal') {
+      if (request.service || request.user) return true;
+      throw new ForbiddenException('Internal endpoint');
+    }
+
+    const user: CurrentUser | undefined = request.user;
+    // A service token alone is no person: it may only call internal endpoints.
+    if (!user) throw new ForbiddenException('A person must be logged in');
 
     // A temporary password must be changed before anything else (ADR-0028). "Logged in" routes
     // (who am I, change password, log out) stay open.

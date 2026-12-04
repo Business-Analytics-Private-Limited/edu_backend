@@ -1,18 +1,17 @@
 /**
- * Login: routes, the token checker (JwtStrategy) and token signing (JwtModule).
+ * Login: routes, token signing (JwtModule) and "who is calling" for the gateway (CallerService).
  */
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule, JwtSignOptions } from '@nestjs/jwt';
-import { PassportModule } from '@nestjs/passport';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
-import { JwtStrategy } from './jwt.strategy';
+import { CallerController } from './caller.controller';
+import { CallerService } from './caller.service';
 import { TwoFactorController } from './two-factor.controller';
 
 @Module({
   imports: [
-    PassportModule,
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
@@ -24,7 +23,7 @@ import { TwoFactorController } from './two-factor.controller';
       }),
     }),
   ],
-  controllers: [AuthController, TwoFactorController],
-  providers: [AuthService, JwtStrategy],
+  controllers: [AuthController, TwoFactorController, CallerController],
+  providers: [AuthService, CallerService],
 })
 export class AuthModule {}

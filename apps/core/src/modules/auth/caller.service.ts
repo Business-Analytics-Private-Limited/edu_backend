@@ -1,34 +1,40 @@
 /**
- * Checks the login token on every request and finds who it belongs to.
+ * WHO IS CALLING: turns a login token into the CurrentUser (ADR-0040).
  *
- * 1. passport-jwt checks the token's signature (JWT_SECRET) and expiry.
- * 2. validate() checks that the token's login session hasn't ended (logout, password change;
- *    ADR-0028), then loads the person from the database, so a deactivated user, a suspended
- *    organization or changed roles take effect at once, not only when the token expires.
- * 3. What validate() returns becomes request.user (the CurrentUser).
+ * The gateway asks this once per request (POST /internal/callers/resolve, caller.controller.ts)
+ * and passes the answer to the service that handles the request:
+ *
+ * 1. checks the token's signature (JWT_SECRET) and expiry;
+ * 2. checks that the token's login session hasn't ended (logout, password change; ADR-0028);
+ * 3. loads the person from the database, so a deactivated user, a suspended organization or
+ *    changed roles take effect without waiting for the token to expire (at most after the
+ *    gateway's short cache, CALLER_CACHE_SECONDS).
  */
 import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { PassportStrategy } from '@nestjs/passport';
-import { ExtractJwt, Strategy } from 'passport-jwt';
+import { JwtService } from '@nestjs/jwt';
 import type { CurrentUser, JwtPayload } from '@app/common/current-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ORG_ADMIN } from '../roles/predefined-roles';
 
 @Injectable()
-export class JwtStrategy extends PassportStrategy(Strategy) {
+export class CallerService {
   constructor(
-    config: ConfigService,
+    private readonly jwt: JwtService,
     private readonly prisma: PrismaService,
-  ) {
-    super({
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
-      secretOrKey: config.getOrThrow<string>('JWT_SECRET'),
-      ignoreExpiration: false,
-    });
+  ) {}
+
+  /** The person a login token belongs to; 401 when the token or its session is no good. */
+  async resolve(token: string): Promise<CurrentUser> {
+    let payload: JwtPayload;
+    try {
+      payload = await this.jwt.verifyAsync<JwtPayload>(token);
+    } catch {
+      throw new UnauthorizedException();
+    }
+    return this.validate(payload);
   }
 
-  async validate(payload: JwtPayload): Promise<CurrentUser> {
+  private async validate(payload: JwtPayload): Promise<CurrentUser> {
     await this.checkSession(payload);
     if (payload.type === 'super_admin') {
       const admin = await this.prisma.superAdmin.findUnique({ where: { id: payload.sub } });

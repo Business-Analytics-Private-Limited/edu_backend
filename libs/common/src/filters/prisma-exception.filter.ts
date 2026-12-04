@@ -8,13 +8,46 @@
  * message on tables with row security (every organization table), so Prisma only tells us the
  * model (`meta.target` is null); DUPLICATES says what a clash means for each model.
  */
-import { ArgumentsHost, Catch, ExceptionFilter, HttpStatus } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import {
+  ArgumentsHost,
+  Catch,
+  ExceptionFilter,
+  HttpException,
+  HttpStatus,
+  Logger,
+} from '@nestjs/common';
+import { BaseExceptionFilter } from '@nestjs/core';
 import type { Response } from 'express';
 
-@Catch(Prisma.PrismaClientKnownRequestError)
-export class PrismaExceptionFilter implements ExceptionFilter {
-  catch(error: Prisma.PrismaClientKnownRequestError, host: ArgumentsHost) {
+/**
+ * A Prisma "known request" error. Every service has its own generated Prisma client, each with
+ * its own error class, so the error is recognised by its shape instead of its class.
+ */
+export interface PrismaKnownError {
+  name: string;
+  code: string;
+  meta?: Record<string, unknown>;
+}
+
+export function isPrismaKnownError(error: unknown): error is PrismaKnownError {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as PrismaKnownError).name === 'PrismaClientKnownRequestError' &&
+    typeof (error as PrismaKnownError).code === 'string'
+  );
+}
+
+@Catch()
+export class PrismaExceptionFilter extends BaseExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger('Errors');
+
+  override catch(error: unknown, host: ArgumentsHost) {
+    // Everything else is answered as Nest always does (HttpException → its status, else 500).
+    if (!isPrismaKnownError(error)) {
+      if (!(error instanceof HttpException)) this.logger.error(error);
+      return super.catch(error, host);
+    }
     const response = host.switchToHttp().getResponse<Response>();
 
     const answers: Record<string, { status: number; message: string }> = {

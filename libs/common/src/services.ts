@@ -31,8 +31,25 @@ export type ServiceName =
 
 export const SERVICES: ServiceInfo[] = [{ name: 'core', urlSetting: 'CORE_URL', port: 3100 }];
 
+/**
+ * Services planned but not moved out of "core" yet (ADR-0040, migration order). Calls to them go
+ * to core, which still has their code. Emptied step by step; core goes when it is empty.
+ */
+const STILL_IN_CORE: ServiceName[] = [
+  'tenant',
+  'identity',
+  'academic',
+  'students',
+  'attendance',
+  'evaluation',
+  'files',
+  'audit',
+  'portal',
+];
+
 /** The address of a service, from its setting, else localhost and its port. */
 export function serviceUrl(name: ServiceName): string {
+  if (STILL_IN_CORE.includes(name)) return serviceUrl('core');
   const info = SERVICES.find((s) => s.name === name);
   if (!info) throw new Error(`Unknown service "${name}"`);
   return (process.env[info.urlSetting] ?? `http://localhost:${info.port}`).replace(/\/$/, '');

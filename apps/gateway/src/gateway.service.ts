@@ -34,12 +34,20 @@ export class GatewayService {
       return;
     }
 
-    const context = await this.callers.headersFor(req);
+    let context: Record<string, string>;
+    try {
+      context = await this.callers.headersFor(req);
+    } catch {
+      res.status(503).json({ statusCode: 503, message: 'Login check not available; try again' });
+      return;
+    }
     await forward(req, res, {
       target: serviceUrl(route.service),
       clientIp: req.socket.remoteAddress,
       headers: { 'x-request-id': requestId, ...context },
     });
+    // A token used to log out is no good any more, even within the cache time.
+    if (path === '/api/v1/auth/logout' && res.statusCode < 300) this.callers.forget(req);
 
     this.logger.log(
       JSON.stringify({
