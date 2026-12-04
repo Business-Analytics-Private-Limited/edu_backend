@@ -16,7 +16,7 @@ import {
   routes,
   staff,
 } from '@app/common/testing/fakes';
-import { memoryDb } from '@app/common/testing/memory-db';
+import { memoryDb, schemaOf } from '@app/common/testing/memory-db';
 import { AcademicYearsService } from './academic-years.service';
 import { AcademicController } from './academic.controller';
 import { CalendarService } from './calendar.service';
@@ -36,10 +36,7 @@ const branches = [
 ];
 
 function env(seed: Parameters<typeof memoryDb>[0] = {}) {
-  const db = memoryDb(
-    { branch: branches, ...seed },
-    { subject: { isActive: true }, chapter: { isActive: true } },
-  );
+  const db = memoryDb({ branch: branches, ...seed }, schemaOf('academic'));
   const prisma = fakePrisma(db as never);
   const audit = fake<AuditService>();
   return { db, prisma, audit };
@@ -317,7 +314,7 @@ describe('SubjectsService', () => {
   });
 
   it('gives a section its own subjects and those inherited from above, with the ones in use to choose from', async () => {
-    const { db, service } = setup();
+    const { service } = setup();
     await service.setForClass(ORG, 'mpc', { subjectIds: ['maths'] }, admin);
     await service.setForClass(
       ORG,
@@ -325,15 +322,10 @@ describe('SubjectsService', () => {
       { subjectIds: ['phy'] },
       staff(perms('structure'), { branchId: BRANCH }),
     );
-    // Relations are not joined in memory: answer the links with their subjects here.
-    db.classSubject.findMany.mockResolvedValueOnce([
-      { classId: 'mpc', subject: { id: 'maths' } },
-      { classId: 'sec', subject: { id: 'phy' } },
-    ]);
     const view = await service.forClass(ORG, 'sec', admin);
     expect(view.path).toEqual([{ id: 'mpc', name: 'MPC' }]);
-    expect(view.own).toEqual([{ id: 'phy' }]);
-    expect(view.inherited).toEqual([
+    expect(view.own).toMatchObject([{ id: 'phy' }]);
+    expect(view.inherited).toMatchObject([
       { subject: { id: 'maths' }, from: { id: 'mpc', name: 'MPC' } },
     ]);
     expect(view.available.map((s) => s.code)).toEqual(['MAT', 'PHY']);

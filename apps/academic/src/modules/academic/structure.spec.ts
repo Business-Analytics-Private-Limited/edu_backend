@@ -14,7 +14,7 @@ import type { StudentsClient } from '@app/common/clients/students.client';
 import type { TenantClient } from '@app/common/clients/tenant.client';
 import type { OrganizationType } from '@app/common/organization-types';
 import { BRANCH, fake, fakePrisma, ORG, OTHER_BRANCH, staff } from '@app/common/testing/fakes';
-import { memoryDb, type MemoryDb } from '@app/common/testing/memory-db';
+import { memoryDb, schemaOf, type MemoryDb } from '@app/common/testing/memory-db';
 import { PRESETS } from './presets';
 import { ensurePresets, StructureService } from './structure.service';
 
@@ -43,7 +43,8 @@ function setup(type: OrganizationType, seed: Parameters<typeof memoryDb>[0] = {}
       ],
       ...seed,
     },
-    { class: CLASS_DEFAULTS },
+    schemaOf('academic'),
+    { class: { organizationId: ORG } },
   );
   const prisma = fakePrisma(db as never);
   const audit = fake<AuditService>();
@@ -214,21 +215,16 @@ describe('StructureService: Intermediate groups and streams', () => {
 
   it('renames and deletes a stream everywhere it appears, with an empty Long Term group', async () => {
     const { db, service } = await intermediate(['MPC']);
-    const streams = await service.addStream(
+    await service.addStream(
       ORG,
       { groupCode: 'MPC', name: 'NEET LT', code: 'NLT', longTerm: true },
       admin,
     );
-    // `parent: { code }` is a relation filter: the memory database doesn't join, so answer it here.
-    db.class.findMany.mockResolvedValueOnce(streams);
     expect(await service.renameStream(ORG, 'MPC', 'NLT', ' Long NEET ', admin)).toEqual({
       renamed: 1,
     });
     expect(byCode(db, 'NLT').name).toBe('Long NEET');
 
-    db.class.findMany.mockResolvedValueOnce([byCode(db, 'NLT')]);
-    const ltGroup = classes(db, { code: 'MPC' }).find((c) => c.parentId === byCode(db, 'LT').id)!;
-    db.class.findFirst.mockResolvedValueOnce({ ...ltGroup, _count: { children: 0 } });
     expect(await service.deleteStream(ORG, 'MPC', 'NLT', admin)).toEqual({ deleted: 1 });
     expect(classes(db, { code: 'MPC' })).toHaveLength(2);
 
@@ -239,15 +235,11 @@ describe('StructureService: Intermediate groups and streams', () => {
 
   it('keeps a Long Term group that still has streams', async () => {
     const { db, service } = await intermediate(['MPC']);
-    const streams = await service.addStream(
-      ORG,
-      { groupCode: 'MPC', name: 'A', code: 'A', longTerm: true },
-      admin,
-    );
-    db.class.findMany.mockResolvedValueOnce(streams);
-    db.class.findFirst.mockResolvedValueOnce({ id: 'g', _count: { children: 1 } });
+    for (const code of ['A', 'B']) {
+      await service.addStream(ORG, { groupCode: 'MPC', name: code, code, longTerm: true }, admin);
+    }
     await service.deleteStream(ORG, 'MPC', 'A', admin);
-    expect(db.class.delete).not.toHaveBeenCalledWith({ where: { id: 'g' } });
+    expect(classes(db, { code: 'MPC' })).toHaveLength(3);
   });
 
   it('lets a branch run some groups, and keeps a group while the branch has sections under it', async () => {
