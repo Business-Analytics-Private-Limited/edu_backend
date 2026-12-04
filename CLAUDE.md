@@ -56,7 +56,7 @@ The code must be easy for a fresher to read and change:
 5. **Schema changes only through Prisma migrations** (`npm run db:migration -- <service> <name>`, then `npm run db:migrate`). Never edit a production database by hand.
 6. **Every create, update and delete of business data is written to the audit log** (`AuditService.log`, in the same transaction).
 7. **Request bodies are DTO classes with class-validator rules**, so they are checked and documented in Swagger automatically.
-8. **Records that belong to a branch store `branch_id`, and services check permissions at that place** (`can`, `reachOf` in `src/common/scope.ts`, ADR-0030). Things above sections (years, structure, subjects, settings) belong to the whole organization. The isolation tests also prove a branch admin can't see or change another branch's records.
+8. **Records that belong to a branch store `branch_id`, and services check permissions at that place** (`can`, `reachOf` in `libs/common/src/scope.ts`, ADR-0030). Things above sections (years, structure, subjects, settings) belong to the whole organization. The isolation tests also prove a branch admin can't see or change another branch's records.
 9. Don't reuse the previous single-institute product's name anywhere in this repository. "EduPlatform" is a working name until the product is named.
 
 ## Naming
