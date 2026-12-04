@@ -9,12 +9,13 @@
  * and organization (PunchesService).
  * Mapping a device user processes the punches that were waiting for it ("unmapped").
  */
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse, findBranch } from '../branches/places-in-use';
+import { assertBranchInUse, findBranch } from '@app/common/academic/places';
 import { StudentLookupService } from '../students/student-lookup.service';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { CreateDeviceDto, DeviceUserDto, PunchesQuery, UpdateDeviceDto } from './dto/devices.dto';
@@ -39,6 +40,7 @@ export class DevicesService {
     private readonly students: StudentLookupService,
     private readonly staff: IdentityClient,
     private readonly punches: PunchesService,
+    private readonly academic: AcademicClient,
   ) {}
 
   list(organizationId: string, branchId: string | undefined, actor: CurrentUser) {
@@ -62,9 +64,9 @@ export class DevicesService {
 
   create(organizationId: string, dto: CreateDeviceDto, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      await findBranch(db, organizationId, dto.branchId);
+      await findBranch(this.academic, organizationId, dto.branchId);
       assertCan(actor, 'attendance.device.create', { branchId: dto.branchId });
-      await assertBranchInUse(db, dto.branchId);
+      await assertBranchInUse(this.academic, organizationId, dto.branchId);
       // A serial number used anywhere else is refused by the unique index ("already taken").
       const secret = newSecret();
       const device = await db.attendanceDevice.create({
@@ -146,7 +148,7 @@ export class DevicesService {
 
   users(organizationId: string, branchId: string, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      await findBranch(db, organizationId, branchId);
+      await findBranch(this.academic, organizationId, branchId);
       if (!can(actor, 'attendance.device.view', { branchId })) {
         throw new NotFoundException('Branch not found');
       }
@@ -161,7 +163,7 @@ export class DevicesService {
     return this.prisma.forOrganization(
       organizationId,
       async (db) => {
-        await findBranch(db, organizationId, dto.branchId);
+        await findBranch(this.academic, organizationId, dto.branchId);
         assertCan(actor, 'attendance.device.update', { branchId: dto.branchId });
         let personName: string;
         if (dto.person === 'STUDENT') {
@@ -249,7 +251,7 @@ export class DevicesService {
   /** The latest punches of a branch (all, or only unmapped / ignored). */
   punchList(organizationId: string, query: PunchesQuery, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      await findBranch(db, organizationId, query.branchId);
+      await findBranch(this.academic, organizationId, query.branchId);
       if (!can(actor, 'attendance.device.view', { branchId: query.branchId })) {
         throw new NotFoundException('Branch not found');
       }

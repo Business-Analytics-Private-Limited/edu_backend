@@ -24,9 +24,9 @@ import type {
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, canSomewhere } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { AcademicLookupService } from '../academic/academic-lookup.service';
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse, findBranch, findOrganization } from '../branches/places-in-use';
+import { assertBranchInUse, findBranch } from '@app/common/academic/places';
 import { minutesOf, ShiftRule } from './attendance-rules';
 import {
   CreatePeriodDto,
@@ -67,7 +67,7 @@ export class AttendanceSettingsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly academic: AcademicLookupService,
+    private readonly academic: AcademicClient,
     private readonly tenant: TenantClient,
   ) {}
 
@@ -76,11 +76,11 @@ export class AttendanceSettingsService {
   /** The rules at a branch (or the organization's when branchId is null). */
   async effective(db: Db, organizationId: string, branchId: string | null) {
     const [organization, rows, academicOff] = await Promise.all([
-      findOrganization(this.tenant, organizationId),
+      this.tenant.organization(organizationId),
       db.attendanceSettings.findMany({
         where: { organizationId, OR: [{ branchId: null }, ...(branchId ? [{ branchId }] : [])] },
       }),
-      this.academic.weeklyOffDays(db, organizationId),
+      this.academic.weeklyOffDays(organizationId),
     ]);
     const org = rows.find((r) => r.branchId === null);
     const branch = branchId ? rows.find((r) => r.branchId === branchId) : undefined;
@@ -116,7 +116,7 @@ export class AttendanceSettingsService {
   async calendar(db: Db, organizationId: string, branchId: string, from: Date, to: Date) {
     const [settings, holidays, exceptions] = await Promise.all([
       this.effective(db, organizationId, branchId),
-      this.academic.holidays(db, organizationId, branchId, from, to),
+      this.academic.holidays(organizationId, branchId, from, to),
       db.attendanceWorkingDay.findMany({
         where: { organizationId, branchId, date: { gte: from, lte: to } },
       }),
@@ -168,7 +168,7 @@ export class AttendanceSettingsService {
   get(organizationId: string, branchId: string | undefined, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
       const place = { branchId: branchId ?? null };
-      if (branchId) await findBranch(db, organizationId, branchId);
+      if (branchId) await findBranch(this.academic, organizationId, branchId);
       this.assertCanRead(actor, place);
       const own = await db.attendanceSettings.findFirst({
         where: { organizationId, branchId: branchId ?? null },
@@ -205,7 +205,7 @@ export class AttendanceSettingsService {
       throw new BadRequestException(`Unknown time zone "${dto.timeZone}" (e.g. Asia/Kolkata)`);
     }
     return this.prisma.forOrganization(organizationId, async (db) => {
-      if (dto.branchId) await findBranch(db, organizationId, dto.branchId);
+      if (dto.branchId) await findBranch(this.academic, organizationId, dto.branchId);
       const before = await db.attendanceSettings.findFirst({
         where: { organizationId, branchId: dto.branchId ?? null },
       });
@@ -232,7 +232,7 @@ export class AttendanceSettingsService {
           });
       let timeZone: { before: string; after: string } | undefined;
       if (dto.timeZone) {
-        const organization = await findOrganization(this.tenant, organizationId);
+        const organization = await this.tenant.organization(organizationId);
         await this.tenant.updateSettings(organizationId, { timeZone: dto.timeZone }, actor);
         timeZone = { before: organization.timeZone, after: dto.timeZone };
       }
@@ -251,7 +251,7 @@ export class AttendanceSettingsService {
 
   periods(organizationId: string, branchId: string, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      await findBranch(db, organizationId, branchId);
+      await findBranch(this.academic, organizationId, branchId);
       this.assertCanRead(actor, { branchId });
       return this.periodsOf(db, branchId);
     });
@@ -269,9 +269,9 @@ export class AttendanceSettingsService {
   createPeriod(organizationId: string, dto: CreatePeriodDto, actor: CurrentUser) {
     this.checkTimes(dto.startsAt, dto.endsAt);
     return this.prisma.forOrganization(organizationId, async (db) => {
-      await findBranch(db, organizationId, dto.branchId);
+      await findBranch(this.academic, organizationId, dto.branchId);
       assertCan(actor, 'attendance.calendar.update', { branchId: dto.branchId });
-      await assertBranchInUse(db, dto.branchId);
+      await assertBranchInUse(this.academic, organizationId, dto.branchId);
       if (
         await db.attendancePeriod.findFirst({
           where: { branchId: dto.branchId, number: dto.number },
@@ -356,7 +356,7 @@ export class AttendanceSettingsService {
       throw new BadRequestException('Choose at most about three months');
     }
     return this.prisma.forOrganization(organizationId, async (db) => {
-      await findBranch(db, organizationId, branchId);
+      await findBranch(this.academic, organizationId, branchId);
       this.assertCanRead(actor, { branchId });
       const [map, exceptions] = await Promise.all([
         this.calendar(db, organizationId, branchId, start, end),
@@ -385,7 +385,7 @@ export class AttendanceSettingsService {
     const date = parseDay(dto.date);
     if (!date) throw new BadRequestException(`"${dto.date}" is not a date`);
     return this.prisma.forOrganization(organizationId, async (db) => {
-      await findBranch(db, organizationId, dto.branchId);
+      await findBranch(this.academic, organizationId, dto.branchId);
       assertCan(actor, 'attendance.calendar.update', { branchId: dto.branchId });
       const existing = await db.attendanceWorkingDay.findFirst({
         where: { branchId: dto.branchId, date },
@@ -436,7 +436,7 @@ export class AttendanceSettingsService {
 
   shifts(organizationId: string, branchId: string, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      await findBranch(db, organizationId, branchId);
+      await findBranch(this.academic, organizationId, branchId);
       this.assertCanRead(actor, { branchId });
       return db.attendanceShift.findMany({
         where: { branchId },
@@ -448,9 +448,9 @@ export class AttendanceSettingsService {
   createShift(organizationId: string, dto: CreateShiftDto, actor: CurrentUser) {
     this.checkTimes(dto.startsAt, dto.endsAt);
     return this.prisma.forOrganization(organizationId, async (db) => {
-      await findBranch(db, organizationId, dto.branchId);
+      await findBranch(this.academic, organizationId, dto.branchId);
       assertCan(actor, 'attendance.calendar.update', { branchId: dto.branchId });
-      await assertBranchInUse(db, dto.branchId);
+      await assertBranchInUse(this.academic, organizationId, dto.branchId);
       await this.checkShiftName(db, dto.branchId, dto.name, null);
       const assigned = await this.checkAssignments(db, organizationId, dto.branchId, dto, null);
       if (dto.isDefault) await this.clearDefault(db, dto.branchId, dto.appliesTo);
@@ -551,7 +551,7 @@ export class AttendanceSettingsService {
   ) {
     const classIds = dto.appliesTo === 'STUDENT' ? [...new Set(dto.classIds ?? [])] : [];
     const userIds = dto.appliesTo === 'STAFF' ? [...new Set(dto.userIds ?? [])] : [];
-    const sections = await this.academic.sectionsOf(db, organizationId, branchId);
+    const sections = await this.academic.sectionsOf(organizationId, branchId);
     const unknown = classIds.filter((c) => !sections.some((s) => s.id === c));
     if (unknown.length) throw new BadRequestException('Some sections are not at this branch');
     const others = await db.attendanceShift.findMany({

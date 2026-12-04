@@ -27,10 +27,10 @@ import { AttendanceStatus } from '@prisma/client';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { AcademicLookupService } from '../academic/academic-lookup.service';
-import type { ClassTree } from '../academic/class-tree';
+import { AcademicClient } from '@app/common/clients/academic.client';
+import type { ClassTree } from '@app/common/academic/class-tree';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse, findBranch } from '../branches/places-in-use';
+import { assertBranchInUse, findBranch } from '@app/common/academic/places';
 import { StudentLookupService } from '../students/student-lookup.service';
 import { emptyCounts, percentage } from './attendance-rules';
 import { AttendanceSettingsService, EffectiveSettings } from './attendance-settings.service';
@@ -55,7 +55,7 @@ export class AttendanceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly academic: AcademicLookupService,
+    private readonly academic: AcademicClient,
     private readonly students: StudentLookupService,
     private readonly settings: AttendanceSettingsService,
   ) {}
@@ -136,7 +136,7 @@ export class AttendanceService {
     return this.prisma.forOrganization(organizationId, async (db) => {
       const ctx = await this.context(db, organizationId, dto.classId, dto.date, dto.period);
       assertCan(actor, 'attendance.record.mark', ctx.place);
-      await assertBranchInUse(db, ctx.place.branchId);
+      await assertBranchInUse(this.academic, organizationId, ctx.place.branchId);
       const blocked = this.blockedReason(ctx);
       if (blocked) throw new BadRequestException(blocked);
       if (this.isLocked(ctx)) {
@@ -262,7 +262,7 @@ export class AttendanceService {
         for (const classId of [...new Set(dto.classIds)]) {
           const ctx = await this.context(db, organizationId, classId, dto.date, dto.period);
           assertCan(actor, 'attendance.record.mark', ctx.place);
-          await assertBranchInUse(db, ctx.place.branchId);
+          await assertBranchInUse(this.academic, organizationId, ctx.place.branchId);
           const skip = (skipped: string) =>
             results.push({ classId, section: ctx.label, marked: 0, skipped });
           const blocked = this.blockedReason(ctx);
@@ -345,7 +345,7 @@ export class AttendanceService {
         where: { studentId: student.id, date, period: query.period ?? 0 },
         orderBy: { createdAt: 'desc' },
       });
-      const tree = await this.academic.tree(db, organizationId);
+      const tree = await this.academic.classTree(organizationId);
       return {
         student: { id: student.id, fullName: student.fullName, admissionNo: student.admissionNo },
         date: query.date,
@@ -371,7 +371,7 @@ export class AttendanceService {
 
   dailySummary(organizationId: string, query: DailySummaryQuery, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const branch = await findBranch(db, organizationId, query.branchId);
+      const branch = await findBranch(this.academic, organizationId, query.branchId);
       const place = { branchId: branch.id };
       if (
         !can(actor, 'attendance.record.view', place) &&
@@ -383,8 +383,8 @@ export class AttendanceService {
       const date = this.day(query.date);
       const [working, year, sections, periods] = await Promise.all([
         this.settings.dayInfo(db, organizationId, branch.id, date),
-        this.academic.yearOn(db, organizationId, date),
-        this.academic.sectionsOf(db, organizationId, branch.id),
+        this.academic.yearOn(organizationId, date),
+        this.academic.sectionsOf(organizationId, branch.id),
         this.settings.periodsOf(db, branch.id),
       ]);
       const [enrolled, records, periodRecords] = await Promise.all([
@@ -433,7 +433,7 @@ export class AttendanceService {
   /** Each student of a section over a date range: counts and percentage. */
   sectionReport(organizationId: string, query: SectionReportQuery, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const section = await this.academic.section(db, organizationId, query.classId);
+      const section = await this.academic.section(organizationId, query.classId);
       const place = { branchId: section.branchId };
       assertCan(actor, 'attendance.report.view', place);
       const { from, to } = this.range(query);
@@ -475,7 +475,7 @@ export class AttendanceService {
           ? (await this.settings.workingDays(db, organizationId, section.branchId, from, until))
               .length
           : 0;
-      const tree = await this.academic.tree(db, organizationId);
+      const tree = await this.academic.classTree(organizationId);
       return {
         section: { id: section.id, name: tree.label(section.id) },
         from: query.from,
@@ -550,13 +550,13 @@ export class AttendanceService {
     day: string,
     period: number | undefined,
   ) {
-    const section = await this.academic.section(db, organizationId, classId);
+    const section = await this.academic.section(organizationId, classId);
     const date = this.day(day);
     const [settings, working, year, tree, periods] = await Promise.all([
       this.settings.effective(db, organizationId, section.branchId),
       this.settings.dayInfo(db, organizationId, section.branchId, date),
-      this.academic.yearOn(db, organizationId, date),
-      this.academic.tree(db, organizationId),
+      this.academic.yearOn(organizationId, date),
+      this.academic.classTree(organizationId),
       this.settings.periodsOf(db, section.branchId),
     ]);
     const p = period ?? 0;

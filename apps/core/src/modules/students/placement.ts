@@ -4,6 +4,7 @@
  */
 import { publishEvent } from '@app/common/events/outbox';
 import type { PortalLoginsRemoved } from '@app/common/events/subscriptions';
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
@@ -11,8 +12,8 @@ import { Prisma } from '@prisma/client';
 import type { CurrentUser } from '@app/common/current-user';
 import { reachOf } from '@app/common/scope';
 import type { Db } from '../../prisma/prisma.service';
-import { sectionLevel } from '../academic/presets';
-import { assertBranchInUse, findOrganization } from '../branches/places-in-use';
+import { sectionLevel } from '@app/common/organization-types';
+import { assertBranchInUse } from '@app/common/academic/places';
 
 /** A student's place: the branch they study (or last studied) at. */
 export function placeOf(student: { branchId: string }) {
@@ -48,24 +49,23 @@ export async function findVisibleStudent(
  * for an academic year of the organization that isn't closed.
  */
 export async function checkPlacement(
-  db: Db,
+  academic: AcademicClient,
   tenant: TenantClient,
   organizationId: string,
   branchId: string,
   wanted: { academicYearId: string; classId: string },
 ) {
-  await assertBranchInUse(db, branchId);
-  const year = await db.academicYear.findFirst({
-    where: { id: wanted.academicYearId, organizationId },
-  });
+  await assertBranchInUse(academic, organizationId, branchId);
+  const [year, tree, organization] = await Promise.all([
+    academic.academicYear(organizationId, wanted.academicYearId),
+    academic.classTree(organizationId),
+    tenant.organization(organizationId),
+  ]);
   if (!year) throw new BadRequestException("The academic year must be one of the organization's");
   if (year.status === 'CLOSED') throw new BadRequestException('That academic year is closed');
 
-  const section = await db.class.findFirst({
-    where: { id: wanted.classId, organizationId },
-    include: { parent: true },
-  });
-  const organization = await findOrganization(tenant, organizationId);
+  const section = tree.get(wanted.classId);
+  const parent = section?.parentId ? tree.get(section.parentId) : undefined;
   if (!section || section.level !== sectionLevel(organization.type)) {
     throw new BadRequestException(
       `Students are placed in a ${organization.levelNames.at(-1)?.toLowerCase() ?? 'section'}`,
@@ -74,7 +74,7 @@ export async function checkPlacement(
   if (section.branchId !== branchId) {
     throw new BadRequestException("The section must be one of the branch's sections");
   }
-  if (!section.isActive || !section.parent?.isActive) {
+  if (!section.isActive || !parent?.isActive) {
     throw new BadRequestException(`${section.name} is not in use`);
   }
   return { year, section };

@@ -9,6 +9,7 @@
  *   - a chapter an exam has ticked can't be deleted: switch it off instead (it then stays on
  *     those exams but isn't offered for new ones).
  */
+import { EvaluationClient } from '@app/common/clients/evaluation.client';
 import {
   BadRequestException,
   ConflictException,
@@ -28,6 +29,7 @@ export class ChaptersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly evaluation: EvaluationClient,
   ) {}
 
   /** A subject's chapters in order (switched-off ones too, marked). */
@@ -126,8 +128,8 @@ export class ChaptersService {
     assertCan(actor, 'academic.subject.update', WHOLE_ORGANIZATION);
     return this.prisma.forOrganization(organizationId, async (db) => {
       const chapter = await this.findChapter(db, organizationId, id);
-      // Exams keep chapter ids as plain ids (ADR-0035), so the check is a query, not a foreign key.
-      const used = await db.examSubject.count({ where: { chapterIds: { has: id } } });
+      // Exams keep chapter ids as plain ids (ADR-0035): Evaluation says whether any cover it.
+      const used = await this.evaluation.chapterUsage(organizationId, id);
       if (used > 0) {
         throw new BadRequestException(
           `${used} exam subject(s) cover this chapter: switch it off instead of deleting it`,

@@ -11,11 +11,11 @@
  *
  * Any other student id gives 404, exactly as if it didn't exist.
  */
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CurrentUser } from '@app/common/current-user';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ClassTree } from '../academic/class-tree';
 import { AttendanceReader } from '../attendance/attendance-reader.service';
 import { LeaveService } from '../attendance/leave.service';
 import { PortalLeaveDto } from '../attendance/dto/leave.dto';
@@ -30,35 +30,18 @@ const STUDENT_FIELDS = {
   admissionNo: true,
   dateOfBirth: true,
   status: true,
-  branch: { select: { name: true } },
+  branchId: true,
   enrolments: {
     orderBy: [{ enrolledOn: 'desc' as const }, { createdAt: 'desc' as const }],
     take: 1,
-    select: { rollNo: true, classId: true, academicYear: { select: { name: true } } },
+    select: { rollNo: true, classId: true, academicYearId: true },
   },
 };
 
-/** The current placement as text ("Junior › MPC › JEE Mains › JEE-A"), instead of class ids. */
-function withPlacement<
-  T extends {
-    enrolments: { classId: string; rollNo: string | null; academicYear: { name: string } }[];
-  },
->(tree: ClassTree, student: T, organizationName: string) {
-  const { enrolments, ...rest } = student;
-  const current = enrolments[0];
-  return {
-    ...rest,
-    // Organizations are kept by Tenant.
-    organization: { name: organizationName },
-    placement: current
-      ? {
-          academicYear: current.academicYear.name,
-          section: tree.label(current.classId),
-          rollNo: current.rollNo,
-        }
-      : null,
-  };
-}
+type PortalStudent = {
+  branchId: string;
+  enrolments: { classId: string; rollNo: string | null; academicYearId: string }[];
+};
 
 @Injectable()
 export class PortalService {
@@ -68,25 +51,22 @@ export class PortalService {
     private readonly attendanceReader: AttendanceReader,
     private readonly leave: LeaveService,
     private readonly tenant: TenantClient,
+    private readonly academic: AcademicClient,
   ) {}
 
   me(actor: CurrentUser) {
     return this.prisma.forOrganization(actor.organizationId!, async (db) => {
-      const [students, tree, organization] = await Promise.all([
-        db.student.findMany({
-          where: { id: { in: actor.studentIds } },
-          select: STUDENT_FIELDS,
-          orderBy: { fullName: 'asc' },
-        }),
-        ClassTree.load(db, actor.organizationId!),
-        this.tenant.organization(actor.organizationId!),
-      ]);
+      const students = await db.student.findMany({
+        where: { id: { in: actor.studentIds } },
+        select: STUDENT_FIELDS,
+        orderBy: { fullName: 'asc' },
+      });
       return {
         name: actor.name,
         kind: actor.kind,
         attendance: actor.enabledModules.includes('attendance'),
         results: actor.enabledModules.includes('evaluation'),
-        students: students.map((s) => withPlacement(tree, s, organization.name)),
+        students: await this.withPlacement(actor.organizationId!, students),
       };
     });
   }
@@ -108,12 +88,8 @@ export class PortalService {
         },
       });
       if (!student) throw new NotFoundException('Student not found');
-      const organization = await this.tenant.organization(actor.organizationId!);
-      return withPlacement(
-        await ClassTree.load(db, actor.organizationId!),
-        student,
-        organization.name,
-      );
+      const [shown] = await this.withPlacement(actor.organizationId!, [student]);
+      return shown;
     });
   }
 
@@ -160,5 +136,36 @@ export class PortalService {
   /** 404 for any student the login isn't linked to. */
   private checkLinked(actor: CurrentUser, studentId: string) {
     if (!actor.studentIds.includes(studentId)) throw new NotFoundException('Student not found');
+  }
+
+  /**
+   * The organization's and branch's names and the current placement as text ("Junior › MPC ›
+   * JEE Mains › JEE-A"), instead of ids. They are kept by the Tenant and Academic services.
+   */
+  private async withPlacement<T extends PortalStudent>(organizationId: string, students: T[]) {
+    const [tree, organization, branches, years] = await Promise.all([
+      this.academic.classTree(organizationId),
+      this.tenant.organization(organizationId),
+      this.academic.branches(organizationId, [...new Set(students.map((s) => s.branchId))]),
+      this.academic.academicYears(
+        organizationId,
+        students.flatMap((s) => s.enrolments.map((e) => e.academicYearId)),
+      ),
+    ]);
+    return students.map(({ enrolments, branchId, ...rest }) => {
+      const current = enrolments[0];
+      return {
+        ...rest,
+        organization: { name: organization.name },
+        branch: { name: branches.find((b) => b.id === branchId)?.name ?? '' },
+        placement: current
+          ? {
+              academicYear: years.find((y) => y.id === current.academicYearId)?.name ?? '',
+              section: tree.label(current.classId),
+              rollNo: current.rollNo,
+            }
+          : null,
+      };
+    });
   }
 }

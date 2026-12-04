@@ -25,95 +25,12 @@ datasource db {
 }
 
 // -------------------------------------------------------------------------------------------------
-// SUPER ADMIN SIDE: EduPlatform staff who manage all organizations.
-// -------------------------------------------------------------------------------------------------
-
-// -------------------------------------------------------------------------------------------------
-// TENANTS: an organization (a school group, a college society, ...) and everything it owns.
+// CORE (ADR-0040): the modules not yet moved to their own service. Organizations, people,
+// branches and the academic structure live in the Tenant, Identity and Academic services; the
+// tables here keep their ids as plain ids (no foreign keys across services).
 // Every table below has organization_id, and row security keeps organizations apart.
 // -------------------------------------------------------------------------------------------------
 
-enum OrganizationStatus {
-  ACTIVE
-  SUSPENDED // its users can't log in; data is kept
-}
-
-/// What kind of institution an organization is (ADR-0030). It decides the academic structure's
-/// levels (src/modules/academic/presets.ts) and is chosen by the super admin.
-enum OrganizationType {
-  SCHOOL // Nursery ... Class 10: Class -> Section
-  INTERMEDIATE // Junior / Senior / Long Term -> Group -> Stream -> Section
-  DEGREE // Course -> Specialization -> Year -> Section
-  ENGINEERING // the same as DEGREE (B.Tech -> CSE -> 1st Year -> Section)
-}
-
-/// How a new student gets an admission number (ADR-0030).
-enum AdmissionNumbering {
-  AUTOMATIC // from the organization's pattern; numbers typed in are ignored
-  MANUAL // typed in the admission form / the import sheet; required
-}
-
-/// Whether a branch is in use (ADR-0026). An INACTIVE branch keeps its records, which can still
-/// be read, but nothing new happens there; it is never deleted while it has data.
-enum PlaceStatus {
-  ACTIVE
-  INACTIVE
-}
-
-/// A location of the organization, e.g. "KPHB" or "Dwarakanagar" (ADR-0030). Only the super admin
-/// adds, deactivates and deletes branches; the organization may rename them.
-model Branch {
-  id             String      @id @default(uuid(7)) @db.Uuid
-  organizationId String      @map("organization_id") @db.Uuid
-  name           String
-  /// Short code, unique in the organization, e.g. "KPHB" ({BRANCH} in admission numbers).
-  code           String
-  status         PlaceStatus @default(ACTIVE)
-  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz
-
-  classes    Class[]
-  holidays   Holiday[]
-  students   Student[]
-  enrolments Enrolment[]
-  groups     BranchGroup[]
-
-  @@unique([organizationId, code])
-  @@map("branches")
-}
-
-/// Intermediate: the groups (MPC, BiPC, CEC, HEC) a branch runs, out of the organization's
-/// (ADR-0032). Sections at the branch can only be made under these groups.
-model BranchGroup {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
-  branchId       String   @map("branch_id") @db.Uuid
-  /// The group's code, e.g. "MPC" (the same group exists under Junior, Senior and Long Term).
-  groupCode      String   @map("group_code")
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
-
-  @@unique([branchId, groupCode])
-  @@index([organizationId])
-  @@map("branch_groups")
-}
-
-/// STAFF works in the web app with roles; PARENT and STUDENT use the portal and only see the
-/// students they are linked to (ADR-0022).
-enum UserKind {
-  STAFF
-  PARENT
-  STUDENT
-}
-
-enum UserStatus {
-  ACTIVE
-  INACTIVE // can't log in
-}
-
-/// Who changed what, and when. Written by AuditService for every create, update and delete.
-/// Add-only: the app can't change or delete entries (ADR-0027).
 /// Events waiting to be sent to other services, e.g. audit entries for the Audit service
 /// (ADR-0040). Written in the same transaction as the change; sent by the outbox relay.
 model OutboxEvent {
@@ -128,152 +45,6 @@ model OutboxEvent {
 
   @@index([sentAt, createdAt])
   @@map("outbox_events")
-}
-
-// -------------------------------------------------------------------------------------------------
-// ACADEMIC MODULE (ADR-0019, ADR-0030): academic years and the academic structure.
-// Only for organizations that have the Academic module switched on.
-// -------------------------------------------------------------------------------------------------
-
-enum AcademicYearStatus {
-  PLANNED
-  ACTIVE
-  CLOSED
-}
-
-/// The organization's academic year, e.g. "2026-27" from 1 June 2026 to 31 March 2027, shared by
-/// all branches. At most one is ACTIVE; years don't overlap.
-model AcademicYear {
-  id             String             @id @default(uuid(7)) @db.Uuid
-  organizationId String             @map("organization_id") @db.Uuid
-  name           String
-  startsOn       DateTime           @map("starts_on") @db.Date
-  endsOn         DateTime           @map("ends_on") @db.Date
-  status         AcademicYearStatus @default(PLANNED)
-  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz
-
-  enrolments Enrolment[]
-
-  @@unique([organizationId, name])
-  @@map("academic_years")
-}
-
-/// THE ACADEMIC STRUCTURE (ADR-0030): one tree per organization, following the levels of its type
-/// (Organization.levelNames), e.g. for an Intermediate college:
-///   Junior (level 1, a year) -> MPC (2, a group) -> JEE Mains (3, a stream) -> JEE-A (4, a section)
-/// Everything above the last level belongs to the whole organization (branchId empty); SECTIONS
-/// (the last level) belong to a branch, and are where students are placed.
-model Class {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
-  /// Only for sections: the branch the section is at.
-  branchId       String?  @map("branch_id") @db.Uuid
-  /// Empty for a class of the top level.
-  parentId       String?  @map("parent_id") @db.Uuid
-  /// 1 = top level ... the number of levels = a section.
-  level          Int
-  name           String
-  /// Short code, unique among its siblings (per branch for sections), e.g. "MPC" or "A".
-  code           String
-  sortOrder      Int      @default(0) @map("sort_order")
-  isActive       Boolean  @default(true) @map("is_active")
-  /// Comes with the type (Junior, Senior, MPC, Regular, Class 1 ...): its code can't change.
-  builtIn        Boolean  @default(false) @map("built_in")
-  /// Intermediate: the Long Term year, and streams for long-term students (e.g. NEET Long Term).
-  longTerm       Boolean  @default(false) @map("long_term")
-  /// Degree / Engineering (ADR-0033): the hidden "whole course" level of a course without
-  /// specializations (B.Com -> 1st Year ...). Never shown in names ("B.Com › 1st Year › A").
-  placeholder    Boolean  @default(false)
-  /// For year-level classes: where students go at promotion (Class 9 -> Class 10, Junior ->
-  /// Senior). Empty = they complete after this year.
-  nextClassId    String?  @map("next_class_id") @db.Uuid
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
-
-  branch     Branch?        @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  parent     Class?         @relation("ClassTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children   Class[]        @relation("ClassTree")
-  next       Class?         @relation("Progression", fields: [nextClassId], references: [id], onDelete: SetNull)
-  previous   Class[]        @relation("Progression")
-  subjects   ClassSubject[]
-  enrolments Enrolment[]
-
-  @@index([organizationId])
-  @@index([branchId])
-  @@index([parentId])
-  @@map("classes")
-}
-
-/// A subject the organization teaches, e.g. Mathematics (MATHS).
-model Subject {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
-  name           String
-  code           String
-  isActive       Boolean  @default(true) @map("is_active")
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
-
-  classes  ClassSubject[]
-  chapters Chapter[]
-
-  @@unique([organizationId, code])
-  @@map("subjects")
-}
-
-/// The syllabus of a subject: its chapters in order (ADR-0037). Exams tick the chapters they cover.
-model Chapter {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
-  subjectId      String   @map("subject_id") @db.Uuid
-  name           String   @db.VarChar(150)
-  sortOrder      Int      @default(0) @map("sort_order")
-  isActive       Boolean  @default(true) @map("is_active")
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
-
-  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
-
-  @@unique([subjectId, name])
-  @@index([organizationId, subjectId])
-  @@map("chapters")
-}
-
-/// Which subjects a class has. Attached at any level; the classes below inherit them
-/// (Maths on "MPC" = Maths in every MPC section of every branch).
-model ClassSubject {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
-  classId        String   @map("class_id") @db.Uuid
-  subjectId      String   @map("subject_id") @db.Uuid
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  class   Class   @relation(fields: [classId], references: [id], onDelete: Restrict)
-  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Restrict)
-
-  @@unique([classId, subjectId])
-  @@index([organizationId])
-  @@index([subjectId])
-  @@map("class_subjects")
-}
-
-/// A holiday (one day or a range) for the whole organization, or for one branch only.
-model Holiday {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
-  /// Empty = every branch.
-  branchId       String?  @map("branch_id") @db.Uuid
-  name           String
-  startsOn       DateTime @map("starts_on") @db.Date
-  endsOn         DateTime @map("ends_on") @db.Date
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
-
-  branch Branch? @relation(fields: [branchId], references: [id], onDelete: Restrict)
-
-  @@index([organizationId, startsOn])
-  @@map("holidays")
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -364,7 +135,6 @@ model Student {
   createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
-  branch        Branch                @relation(fields: [branchId], references: [id])
   importRun     ImportRun?            @relation(fields: [importRunId], references: [id])
   statusChanges StudentStatusChange[]
   guardians     StudentGuardian[]
@@ -531,9 +301,6 @@ model Enrolment {
   updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz
 
   student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
-  branch       Branch       @relation(fields: [branchId], references: [id])
-  class        Class        @relation(fields: [classId], references: [id], onDelete: Restrict)
 
   @@index([organizationId])
   @@index([studentId])

@@ -19,16 +19,16 @@
  * subjectsBySection in exam-scope.ts, with its two fallbacks for half-finished set-ups).
  * Each subject may carry a "portion" note: what the exam covers ("Ch 1-4, Trigonometry").
  */
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ExamStatus, Prisma } from '@prisma/client';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, canSomewhere, type Place } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { ClassTree } from '../academic/class-tree';
-import { sectionLevel } from '../academic/presets';
+import { sectionLevel } from '@app/common/organization-types';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse, findOrganization } from '../branches/places-in-use';
+import { assertBranchInUse } from '@app/common/academic/places';
 import {
   CreateExamDto,
   ExamsQuery,
@@ -91,6 +91,7 @@ export async function schemeOfExam(
 export async function examContext(
   db: Db,
   tenant: TenantClient,
+  academic: AcademicClient,
   organizationId: string,
   id: string,
   actor: CurrentUser | null,
@@ -100,19 +101,15 @@ export async function examContext(
     include: { subjects: { orderBy: { sortOrder: 'asc' } }, examType: true },
   });
   if (!exam || (actor && !mayView(actor, exam))) throw new NotFoundException('Exam not found');
-  const [organization, tree, subjectRows, chapterRows, scheme] = await Promise.all([
-    findOrganization(tenant, organizationId),
-    ClassTree.load(db, organizationId),
-    db.subject.findMany({
-      where: { organizationId, id: { in: exam.subjects.map((s) => s.subjectId) } },
-    }),
-    db.chapter.findMany({
-      where: { organizationId, id: { in: exam.subjects.flatMap((s) => s.chapterIds) } },
-      orderBy: { sortOrder: 'asc' },
-      select: { id: true, name: true },
-    }),
+  const [organization, tree, subjectRows, chapters, links, scheme] = await Promise.all([
+    tenant.organization(organizationId),
+    academic.classTree(organizationId),
+    academic.subjects(organizationId, { ids: exam.subjects.map((s) => s.subjectId) }),
+    academic.chapters(organizationId, { ids: exam.subjects.flatMap((s) => s.chapterIds) }),
+    academic.classSubjects(organizationId),
     schemeOfExam(db, organizationId, exam.gradingSchemeId),
   ]);
+  const chapterRows = chapters.map((c) => ({ id: c.id, name: c.name }));
   const subjectById = new Map(subjectRows.map((s) => [s.id, s]));
   const subjects: ExamSubjectInfo[] = exam.subjects.map((s) => ({
     examSubjectId: s.id,
@@ -127,8 +124,8 @@ export async function examContext(
   }));
   const sections = sectionsOf(tree, exam, sectionLevel(organization.type));
   /** Section id -> the subject ids it is expected to have marks in. */
-  const sectionSubjects = await subjectsBySection(
-    db,
+  const sectionSubjects = subjectsBySection(
+    links,
     tree,
     sections,
     subjects.map((s) => s.subjectId),
@@ -142,6 +139,7 @@ export class ExamsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly tenant: TenantClient,
+    private readonly academic: AcademicClient,
   ) {}
 
   /** The exams the user may see, newest first. */
@@ -165,9 +163,9 @@ export class ExamsService {
       });
       const visible = exams.filter((e) => mayView(actor, e));
       const [tree, years, branches] = await Promise.all([
-        ClassTree.load(db, organizationId),
-        db.academicYear.findMany({ where: { organizationId }, select: { id: true, name: true } }),
-        db.branch.findMany({ where: { organizationId }, select: { id: true, name: true } }),
+        this.academic.classTree(organizationId),
+        this.academic.academicYears(organizationId),
+        this.academic.branches(organizationId),
       ]);
       const yearName = new Map(years.map((y) => [y.id, y.name]));
       const branchName = new Map(branches.map((b) => [b.id, b.name]));
@@ -193,13 +191,16 @@ export class ExamsService {
       const { exam, subjects, sections, sectionSubjects, tree, scheme } = await examContext(
         db,
         this.tenant,
+        this.academic,
         organizationId,
         id,
         actor,
       );
       const [year, branch, participants, entered, uploads] = await Promise.all([
-        db.academicYear.findFirst({ where: { id: exam.academicYearId } }),
-        exam.branchId ? db.branch.findFirst({ where: { id: exam.branchId } }) : null,
+        this.academic.academicYear(organizationId, exam.academicYearId),
+        exam.branchId
+          ? this.academic.branches(organizationId, [exam.branchId]).then(([b]) => b ?? null)
+          : null,
         participantsOf(
           db,
           exam,
@@ -208,10 +209,9 @@ export class ExamsService {
         db.examMark.groupBy({ by: ['classId'], where: { examId: id }, _count: true }),
         db.marksUpload.count({ where: { examId: id } }),
       ]);
-      const branches = await db.branch.findMany({
-        where: { id: { in: [...new Set(sections.map((s) => s.branchId))] } },
-        select: { id: true, name: true },
-      });
+      const branches = await this.academic.branches(organizationId, [
+        ...new Set(sections.map((s) => s.branchId)),
+      ]);
       const branchName = new Map(branches.map((b) => [b.id, b.name]));
       const studentsIn = new Map<string, number>();
       for (const p of participants.values())
@@ -263,78 +263,68 @@ export class ExamsService {
    * an exam for a whole year shows each group's subjects. The organization's other active
    * subjects come separately, for a subject that isn't attached to a class.
    */
-  subjectOptions(organizationId: string, query: SubjectOptionsQuery, actor: CurrentUser) {
-    return this.prisma.forOrganization(organizationId, async (db) => {
-      const tree = await ClassTree.load(db, organizationId);
-      const node = tree.get(query.classId);
-      if (!node) throw new NotFoundException('That part of the structure was not found');
-      const branchId = node.branchId ?? query.branchId ?? null;
-      assertCan(actor, 'evaluation.exam.create', { branchId });
-      const organization = await findOrganization(this.tenant, organizationId);
-      const sections = sectionsOf(
-        tree,
-        { classId: query.classId, branchId },
-        sectionLevel(organization.type),
-      );
-      const [subjects, links, chapters] = await Promise.all([
-        db.subject.findMany({
-          where: { organizationId, isActive: true },
-          orderBy: { name: 'asc' },
-        }),
-        db.classSubject.findMany({
-          where: { organizationId },
-          select: { classId: true, subjectId: true },
-        }),
-        // The syllabus, so the form can offer each subject's chapters to tick.
-        db.chapter.findMany({
-          where: { organizationId, isActive: true },
-          orderBy: { sortOrder: 'asc' },
-          select: { id: true, name: true, subjectId: true },
-        }),
-      ]);
-      // subject id -> the sections that have it, and the classes it is attached to.
-      const inSections = new Map<string, Set<string>>();
-      const attachedTo = new Map<string, Set<string>>();
-      let withoutSubjects = 0;
-      for (const section of sections) {
-        const pathIds = new Set(tree.path(section.id).map((c) => c.id));
-        if (!links.some((l) => pathIds.has(l.classId))) withoutSubjects++;
-        for (const l of links) {
-          if (!pathIds.has(l.classId)) continue;
-          if (!inSections.has(l.subjectId)) inSections.set(l.subjectId, new Set());
-          if (!attachedTo.has(l.subjectId)) attachedTo.set(l.subjectId, new Set());
-          inSections.get(l.subjectId)!.add(section.id);
-          attachedTo.get(l.subjectId)!.add(l.classId);
-        }
+  async subjectOptions(organizationId: string, query: SubjectOptionsQuery, actor: CurrentUser) {
+    const tree = await this.academic.classTree(organizationId);
+    const node = tree.get(query.classId);
+    if (!node) throw new NotFoundException('That part of the structure was not found');
+    const branchId = node.branchId ?? query.branchId ?? null;
+    assertCan(actor, 'evaluation.exam.create', { branchId });
+    const organization = await this.tenant.organization(organizationId);
+    const sections = sectionsOf(
+      tree,
+      { classId: query.classId, branchId },
+      sectionLevel(organization.type),
+    );
+    const [subjects, links, chapters] = await Promise.all([
+      this.academic.subjects(organizationId, { activeOnly: true }),
+      this.academic.classSubjects(organizationId),
+      // The syllabus, so the form can offer each subject's chapters to tick.
+      this.academic
+        .chapters(organizationId, { activeOnly: true })
+        .then((rows) => rows.map((c) => ({ id: c.id, name: c.name, subjectId: c.subjectId }))),
+    ]);
+    // subject id -> the sections that have it, and the classes it is attached to.
+    const inSections = new Map<string, Set<string>>();
+    const attachedTo = new Map<string, Set<string>>();
+    let withoutSubjects = 0;
+    for (const section of sections) {
+      const pathIds = new Set(tree.path(section.id).map((c) => c.id));
+      if (!links.some((l) => pathIds.has(l.classId))) withoutSubjects++;
+      for (const l of links) {
+        if (!pathIds.has(l.classId)) continue;
+        if (!inSections.has(l.subjectId)) inSections.set(l.subjectId, new Set());
+        if (!attachedTo.has(l.subjectId)) attachedTo.set(l.subjectId, new Set());
+        inSections.get(l.subjectId)!.add(section.id);
+        attachedTo.get(l.subjectId)!.add(l.classId);
       }
-      const brief = (s: { id: string; code: string; name: string }) => ({
-        id: s.id,
-        code: s.code,
-        name: s.name,
-        chapters: chapters
-          .filter((c) => c.subjectId === s.id)
-          .map((c) => ({ id: c.id, name: c.name })),
-      });
-      return {
-        appliesTo: { classId: node.id, label: tree.label(node.id) },
-        sections: sections.length,
-        /** Sections with no subjects attached yet: they take every subject of the exam. */
-        sectionsWithoutSubjects: withoutSubjects,
-        subjects: subjects
-          .filter((s) => inSections.has(s.id))
-          .map((s) => ({
-            ...brief(s),
-            sections: inSections.get(s.id)!.size,
-            attachedTo: [...attachedTo.get(s.id)!].map((id) => tree.label(id)).sort(),
-          })),
-        otherSubjects: subjects.filter((s) => !inSections.has(s.id)).map(brief),
-      };
+    }
+    const brief = (s: { id: string; code: string; name: string }) => ({
+      id: s.id,
+      code: s.code,
+      name: s.name,
+      chapters: chapters
+        .filter((c) => c.subjectId === s.id)
+        .map((c) => ({ id: c.id, name: c.name })),
     });
+    return {
+      appliesTo: { classId: node.id, label: tree.label(node.id) },
+      sections: sections.length,
+      /** Sections with no subjects attached yet: they take every subject of the exam. */
+      sectionsWithoutSubjects: withoutSubjects,
+      subjects: subjects
+        .filter((s) => inSections.has(s.id))
+        .map((s) => ({
+          ...brief(s),
+          sections: inSections.get(s.id)!.size,
+          attachedTo: [...attachedTo.get(s.id)!].map((id) => tree.label(id)).sort(),
+        })),
+      otherSubjects: subjects.filter((s) => !inSections.has(s.id)).map(brief),
+    };
   }
 
   create(organizationId: string, dto: CreateExamDto, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const tree = await ClassTree.load(db, organizationId);
+      const tree = await this.academic.classTree(organizationId);
       const node = tree.get(dto.classId);
       if (!node || !node.isActive)
         throw new BadRequestException('That part of the structure was not found');
@@ -345,7 +335,7 @@ export class ExamsService {
       }
       const place: Place = { branchId };
       assertCan(actor, 'evaluation.exam.create', place);
-      if (branchId) await assertBranchInUse(db, branchId);
+      if (branchId) await assertBranchInUse(this.academic, organizationId, branchId);
       await this.checkType(db, organizationId, dto.examTypeId);
       const year = await this.checkDates(
         db,
@@ -354,7 +344,7 @@ export class ExamsService {
         dto.startsOn,
         dto.endsOn,
       );
-      const organization = await findOrganization(this.tenant, organizationId);
+      const organization = await this.tenant.organization(organizationId);
       const sections = sectionsOf(
         tree,
         { classId: dto.classId, branchId },
@@ -401,7 +391,7 @@ export class ExamsService {
 
   update(organizationId: string, id: string, dto: UpdateExamDto, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const { exam } = await examContext(db, this.tenant, organizationId, id, actor);
+      const { exam } = await examContext(db, this.tenant, this.academic, organizationId, id, actor);
       assertCan(actor, 'evaluation.exam.update', placeOfExam(exam));
       if (exam.status === 'LOCKED')
         throw new BadRequestException('The exam is locked: unlock it first');
@@ -458,7 +448,7 @@ export class ExamsService {
 
   delete(organizationId: string, id: string, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const { exam } = await examContext(db, this.tenant, organizationId, id, actor);
+      const { exam } = await examContext(db, this.tenant, this.academic, organizationId, id, actor);
       assertCan(actor, 'evaluation.exam.delete', placeOfExam(exam));
       const marks = await db.examMark.count({ where: { examId: id } });
       if (marks > 0) {
@@ -481,7 +471,7 @@ export class ExamsService {
   /** Lock (no more marks) or unlock an exam. */
   setStatus(organizationId: string, id: string, status: ExamStatus, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const { exam } = await examContext(db, this.tenant, organizationId, id, actor);
+      const { exam } = await examContext(db, this.tenant, this.academic, organizationId, id, actor);
       assertCan(actor, 'evaluation.exam.update', placeOfExam(exam));
       if (exam.status === status) return { id, status };
       await db.exam.update({ where: { id }, data: { status } });
@@ -518,7 +508,7 @@ export class ExamsService {
     startsOn: string,
     endsOn: string,
   ) {
-    const year = await db.academicYear.findFirst({ where: { id: yearId, organizationId } });
+    const year = await this.academic.academicYear(organizationId, yearId);
     if (!year) throw new BadRequestException('Academic year not found');
     if (year.status === 'CLOSED')
       throw new BadRequestException(`The academic year ${year.name} is closed`);
@@ -546,7 +536,7 @@ export class ExamsService {
   ) {
     const ids = subjects.map((s) => s.subjectId);
     if (new Set(ids).size !== ids.length) throw new BadRequestException('A subject appears twice');
-    const found = await db.subject.findMany({ where: { organizationId, id: { in: ids } } });
+    const found = await this.academic.subjects(organizationId, { ids });
     if (found.length !== ids.length) throw new BadRequestException('A subject was not found');
     const off = found.filter((s) => !s.isActive);
     if (off.length > 0)
@@ -567,9 +557,7 @@ export class ExamsService {
     // Chapters: each one of that subject's syllabus, and in use (unless already ticked).
     const chapterIds = subjects.flatMap((s) => s.chapterIds ?? []);
     if (chapterIds.length > 0) {
-      const chapters = await db.chapter.findMany({
-        where: { organizationId, id: { in: chapterIds } },
-      });
+      const chapters = await this.academic.chapters(organizationId, { ids: chapterIds });
       const chapterById = new Map(chapters.map((c) => [c.id, c]));
       for (const s of subjects) {
         for (const id of s.chapterIds ?? []) {

@@ -7,7 +7,7 @@
  *   sectionsOf(tree, exam, level)   the active sections under that part, at that branch / all
  *   participantsOf(db, exam, ids)   the students placed in those sections during the exam
  *
- *   subjectsBySection(db, tree, sections, subjectIds)
+ *   subjectsBySection(links, tree, sections, subjectIds)   links: AcademicClient.classSubjects
  *                                   which of the exam's subjects each section has
  *
  * A student's placement counts when it is in the exam's academic year and its period overlaps
@@ -22,7 +22,7 @@
  */
 import type { Exam } from '@prisma/client';
 import type { Db } from '../../prisma/prisma.service';
-import type { ClassTree } from '../academic/class-tree';
+import type { ClassTree } from '@app/common/academic/class-tree';
 
 export interface ExamSection {
   id: string;
@@ -98,13 +98,12 @@ export function byRoll(a: Participant, b: Participant): number {
 }
 
 /** Section id -> the subject ids (of the given ones) that the section has. See the top. */
-export async function subjectsBySection(
-  db: Db,
+export function subjectsBySection(
+  links: { classId: string; subjectId: string }[],
   tree: ClassTree,
   sections: ExamSection[],
   subjectIds: string[],
-): Promise<Map<string, Set<string>>> {
-  const links = await db.classSubject.findMany({ select: { classId: true, subjectId: true } });
+): Map<string, Set<string>> {
   const ofExam = new Set(subjectIds);
   const subjectsOfClass = new Map<string, string[]>();
   for (const l of links) {

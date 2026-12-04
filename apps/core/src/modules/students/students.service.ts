@@ -21,6 +21,7 @@
  *   - SENSITIVE details (Aadhaar, category, sub-caste, medical condition) are only shown with
  *     "students.sensitive.view"; others see the Aadhaar masked and the rest empty (ADR-0031).
  */
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
@@ -30,10 +31,9 @@ import type { CurrentUser } from '@app/common/current-user';
 import { paginated, toSkipTake } from '@app/common/pagination';
 import { assertCan, can } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { ClassTree } from '../academic/class-tree';
 import { AuditService } from '@app/common/audit/audit.service';
 import { FilesClient } from '@app/common/clients/files.client';
-import { assertBranchInUse, findBranch, findOrganization } from '../branches/places-in-use';
+import { assertBranchInUse, findBranch } from '@app/common/academic/places';
 import { admissionNumberFor } from './admission-numbers';
 import {
   AdmitStudentDto,
@@ -70,16 +70,11 @@ const LIST_FIELDS = {
   status: true,
   topRanker: true,
   learnerLevel: true,
-  branch: { select: { id: true, name: true } },
+  branchId: true,
   enrolments: {
     orderBy: [{ enrolledOn: 'desc' }, { createdAt: 'desc' }],
     take: 1,
-    select: {
-      classId: true,
-      rollNo: true,
-      status: true,
-      academicYear: { select: { id: true, name: true } },
-    },
+    select: { classId: true, rollNo: true, status: true, academicYearId: true },
   },
 } satisfies Prisma.StudentSelect;
 
@@ -93,6 +88,7 @@ export class StudentsService {
     private readonly events: EventEmitter2,
     private readonly tenant: TenantClient,
     private readonly identity: IdentityClient,
+    private readonly academic: AcademicClient,
   ) {}
 
   /**
@@ -101,7 +97,14 @@ export class StudentsService {
    */
   list(organizationId: string, query: ListStudentsQuery, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const tree = await ClassTree.load(db, organizationId);
+      // Branches, years and sections are kept by the Academic service.
+      const [tree, branches, years] = await Promise.all([
+        this.academic.classTree(organizationId),
+        this.academic.branches(organizationId),
+        this.academic.academicYears(organizationId),
+      ]);
+      const branchName = new Map(branches.map((b) => [b.id, b.name]));
+      const yearName = new Map(years.map((y) => [y.id, y.name]));
       const show = query.show ?? 'current';
       const statusFilter: Prisma.StudentWhereInput = query.status
         ? { status: query.status }
@@ -145,11 +148,15 @@ export class StudentsService {
         db.student.count({ where }),
       ]);
       return paginated(
-        items.map(({ enrolments, ...student }) => ({
+        items.map(({ enrolments, branchId, ...student }) => ({
           ...student,
+          branch: { id: branchId, name: branchName.get(branchId) ?? '' },
           placement: enrolments[0]
             ? {
-                academicYear: enrolments[0].academicYear,
+                academicYear: {
+                  id: enrolments[0].academicYearId,
+                  name: yearName.get(enrolments[0].academicYearId) ?? '',
+                },
                 section: tree.label(enrolments[0].classId),
                 rollNo: enrolments[0].rollNo,
                 status: enrolments[0].status,
@@ -172,12 +179,12 @@ export class StudentsService {
   /** Admission: the student, and optionally their first section and guardians, all at once. */
   admit(organizationId: string, dto: AdmitStudentDto, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const branch = await findBranch(db, organizationId, dto.branchId);
+      const branch = await findBranch(this.academic, organizationId, dto.branchId);
       const place = { branchId: branch.id };
       assertCan(actor, 'students.student.create', place);
-      await assertBranchInUse(db, branch.id);
+      await assertBranchInUse(this.academic, organizationId, branch.id);
       if (dto.enrolment) {
-        await checkPlacement(db, this.tenant, organizationId, branch.id, dto.enrolment);
+        await checkPlacement(this.academic, this.tenant, organizationId, branch.id, dto.enrolment);
         await assertRollFree(
           db,
           dto.enrolment.academicYearId,
@@ -191,7 +198,7 @@ export class StudentsService {
 
       // With AUTOMATIC numbering, a typed number is ignored.
       const { enrolment, guardians, branchId, admissionNo: typed, ...profile } = dto;
-      const organization = await findOrganization(this.tenant, organizationId);
+      const organization = await this.tenant.organization(organizationId);
       const admissionDate = new Date(dto.admissionDate);
       const admissionNo = await admissionNumberFor(
         db,
@@ -353,7 +360,7 @@ export class StudentsService {
       const existing = await findVisibleStudent(db, organizationId, id, actor);
       const place = placeOf(existing);
       assertCan(actor, 'students.student.update', place);
-      await assertBranchInUse(db, existing.branchId);
+      await assertBranchInUse(this.academic, organizationId, existing.branchId);
       if (existing.status === 'ACTIVE') {
         throw new BadRequestException('The student is already a current student');
       }
@@ -411,7 +418,7 @@ export class StudentsService {
   changeBranch(organizationId: string, id: string, dto: ChangeBranchDto, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
       const student = await findVisibleStudent(db, organizationId, id, actor);
-      const toBranch = await findBranch(db, organizationId, dto.branchId);
+      const toBranch = await findBranch(this.academic, organizationId, dto.branchId);
       if (toBranch.id === student.branchId) {
         throw new BadRequestException('The student is already at this branch');
       }
@@ -508,13 +515,13 @@ export class StudentsService {
     if (current.classId === dto.classId) {
       throw new BadRequestException('The student is already in this section');
     }
-    const { section } = await checkPlacement(db, this.tenant, organizationId, branchId, {
+    const { section } = await checkPlacement(this.academic, this.tenant, organizationId, branchId, {
       academicYearId: current.academicYearId,
       classId: dto.classId,
     });
     await assertRollFree(db, current.academicYearId, section.id, dto.rollNo, current.id);
     const day = effectiveDay(dto.effectiveOn, current.enrolledOn);
-    const tree = await ClassTree.load(db, organizationId);
+    const tree = await this.academic.classTree(organizationId);
     const from = tree.label(current.classId);
 
     if (day.getTime() === current.enrolledOn.getTime()) {
@@ -564,25 +571,29 @@ export class StudentsService {
    * the timeline from them. Sensitive details only with "students.sensitive.view".
    */
   private async profile(db: Db, organizationId: string, id: string, actor: CurrentUser) {
-    const [student, tree] = await Promise.all([
+    const [student, tree, branches, years] = await Promise.all([
       db.student.findUniqueOrThrow({
         where: { id },
         include: {
-          branch: { select: { id: true, name: true, status: true } },
           guardians: { include: { guardian: true }, orderBy: { isPrimary: 'desc' } },
-          enrolments: {
-            orderBy: [{ enrolledOn: 'desc' }, { createdAt: 'desc' }],
-            include: {
-              academicYear: { select: { id: true, name: true, status: true } },
-              branch: { select: { id: true, name: true } },
-            },
-          },
+          enrolments: { orderBy: [{ enrolledOn: 'desc' }, { createdAt: 'desc' }] },
           statusChanges: { orderBy: [{ effectiveOn: 'desc' }, { changedAt: 'desc' }] },
           importRun: { select: { id: true, number: true } },
         },
       }),
-      ClassTree.load(db, organizationId),
+      this.academic.classTree(organizationId),
+      this.academic.branches(organizationId),
+      this.academic.academicYears(organizationId),
     ]);
+    // Branches and years are kept by the Academic service.
+    const branchOf = (branchId: string) => {
+      const b = branches.find((x) => x.id === branchId);
+      return { id: branchId, name: b?.name ?? '', status: b?.status ?? 'ACTIVE' };
+    };
+    const yearOf = (yearId: string) => {
+      const y = years.find((x) => x.id === yearId);
+      return { id: yearId, name: y?.name ?? '', status: y?.status ?? 'PLANNED' };
+    };
     // Portal logins are kept by Identity: the student's own and each guardian's (ADR-0022).
     const logins = await this.identity.portalLogins(organizationId, {
       studentIds: [id],
@@ -594,6 +605,7 @@ export class StudentsService {
     const { importRun, ...rest } = student;
     return {
       ...rest,
+      branch: branchOf(student.branchId),
       guardians: student.guardians.map((g) => ({
         ...g,
         guardian: {
@@ -618,6 +630,8 @@ export class StudentsService {
         : null,
       enrolments: student.enrolments.map((e) => ({
         ...e,
+        academicYear: yearOf(e.academicYearId),
+        branch: { id: e.branchId, name: branchOf(e.branchId).name },
         section: tree.label(e.classId),
         path: tree.path(e.classId).map((c) => ({ id: c.id, name: c.name, level: c.level })),
       })),

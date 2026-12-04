@@ -19,7 +19,7 @@ import { Injectable } from '@nestjs/common';
 import type { CurrentUser } from '@app/common/current-user';
 import { canSomewhere, Reach, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { AcademicLookupService } from '../academic/academic-lookup.service';
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { StudentLookupService } from '../students/student-lookup.service';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { emptyCounts, percentage } from './attendance-rules';
@@ -39,7 +39,7 @@ const some = (r: Reach) => r.everywhere || r.branchIds.length > 0;
 export class DashboardService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly academic: AcademicLookupService,
+    private readonly academic: AcademicClient,
     private readonly staff: IdentityClient,
     private readonly students: StudentLookupService,
     private readonly settings: AttendanceSettingsService,
@@ -53,16 +53,15 @@ export class DashboardService {
       const settings = await this.settings.effective(db, organizationId, null);
       const today = todayIn(settings.timeZone);
       const date = parseDay(today)!;
-      const branchesIn = (reach: Reach) =>
-        db.branch.findMany({
-          where: {
+      const branchesIn = async (reach: Reach) =>
+        (
+          await this.academic.branches(
             organizationId,
-            status: 'ACTIVE',
-            ...(reach.everywhere ? {} : { id: { in: reach.branchIds } }),
-          },
-          select: { id: true, name: true },
-          orderBy: { name: 'asc' },
-        });
+            reach.everywhere ? undefined : reach.branchIds,
+          )
+        )
+          .filter((b) => b.status === 'ACTIVE')
+          .map((b) => ({ id: b.id, name: b.name }));
 
       const studentReach = union(
         reachOf(actor, 'attendance.record.view'),
@@ -113,7 +112,7 @@ export class DashboardService {
     branches: { id: string; name: string }[],
     date: Date,
   ) {
-    const year = await this.academic.yearOn(db, organizationId, date);
+    const year = await this.academic.yearOn(organizationId, date);
     const ids = branches.map((b) => b.id);
     const [records, enrolled, info] = await Promise.all([
       db.attendanceRecord.groupBy({
@@ -268,15 +267,12 @@ export class DashboardService {
       // Organizations are kept by Tenant; their branches are here.
       const ids = await this.tenant.organizationIds();
       const found = await Promise.all(ids.map((id) => this.tenant.organization(id)));
-      const branchCounts = await db.branch.groupBy({
-        by: ['organizationId'],
-        _count: { _all: true },
-      });
+      const branchCounts = await this.academic.branchCounts(ids);
       const organizations = found
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((o) => ({
           ...o,
-          branches: branchCounts.find((c) => c.organizationId === o.id)?._count._all ?? 0,
+          branches: branchCounts[o.id] ?? 0,
         }));
       const since = new Date(Date.now() - ONLINE_MINUTES * 60_000);
       const monthAgo = new Date(Date.now() - 30 * 86_400_000);

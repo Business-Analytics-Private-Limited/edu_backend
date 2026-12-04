@@ -13,6 +13,7 @@
  * where the person was absent or not marked; a "Present" mark is kept (they came after all).
  * Future days: the register offers "On leave" for them, and devices never overwrite leave.
  */
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { AttendanceLeaveRequest, Prisma } from '@prisma/client';
@@ -20,7 +21,7 @@ import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse } from '../branches/places-in-use';
+import { assertBranchInUse } from '@app/common/academic/places';
 import { StudentLookupService } from '../students/student-lookup.service';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { AttendanceSettingsService } from './attendance-settings.service';
@@ -37,6 +38,7 @@ export class LeaveService {
     private readonly students: StudentLookupService,
     private readonly staff: IdentityClient,
     private readonly events: EventEmitter2,
+    private readonly academic: AcademicClient,
   ) {}
 
   /** Staff asking for their own leave, or for a student's. */
@@ -243,7 +245,7 @@ export class LeaveService {
     if ((to.getTime() - from.getTime()) / 86_400_000 > 90) {
       throw new BadRequestException('A leave request can be at most 90 days');
     }
-    await assertBranchInUse(db, who.branchId);
+    await assertBranchInUse(this.academic, organizationId, who.branchId);
     const settings = await this.settings.effective(db, organizationId, who.branchId);
     const today = todayIn(settings.timeZone);
     if (dto.fromDate < daysBefore(today, settings.lockDays)) {

@@ -10,14 +10,9 @@
  *
  * Emits "attendance.low" for each new alert, for any module that wants to react.
  */
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
-import {
-  Injectable,
-  Logger,
-  NotFoundException,
-  OnModuleDestroy,
-  OnModuleInit,
-} from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { Prisma } from '@prisma/client';
@@ -47,6 +42,7 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
     private readonly events: EventEmitter2,
     private readonly config: ConfigService,
     private readonly tenant: TenantClient,
+    private readonly academic: AcademicClient,
   ) {}
 
   onModuleInit() {
@@ -225,20 +221,15 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
     actor: CurrentUser | null,
   ): Promise<string[]> {
     if (branchId) {
-      const branch = await db.branch.findFirst({ where: { id: branchId, organizationId } });
-      if (!branch) throw new NotFoundException('Branch not found');
+      const branch = await this.academic.branch(organizationId, branchId); // 404 if not theirs
       return [branch.id];
     }
     const reach = actor ? reachOf(actor, 'attendance.alert.update') : { everywhere: true as const };
-    const branches = await db.branch.findMany({
-      where: {
-        organizationId,
-        status: 'ACTIVE',
-        ...(reach.everywhere ? {} : { id: { in: reach.branchIds } }),
-      },
-      select: { id: true },
-    });
-    return branches.map((b) => b.id);
+    const branches = await this.academic.branches(
+      organizationId,
+      reach.everywhere ? undefined : reach.branchIds,
+    );
+    return branches.filter((b) => b.status === 'ACTIVE').map((b) => b.id);
   }
 }
 

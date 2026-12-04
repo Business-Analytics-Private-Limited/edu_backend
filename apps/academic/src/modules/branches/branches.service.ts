@@ -5,8 +5,9 @@
  *
  * Every change is written to the audit log in the same transaction.
  */
+import { StudentsClient } from '@app/common/clients/students.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma } from '@eduplatform/prisma-academic';
 import { AuditService } from '@app/common/audit/audit.service';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
@@ -18,7 +19,7 @@ import { Db, PrismaService } from '../../prisma/prisma.service';
 import { giveBranchAllGroups } from '../academic/branch-groups';
 import { ensurePresets } from '../academic/structure.service';
 import { UpdateBranchDto } from './dto/branch.dto';
-import { activeStudentCount, findBranch } from './places-in-use';
+import { findBranch } from './places-in-use';
 
 @Injectable()
 export class BranchesService {
@@ -27,6 +28,7 @@ export class BranchesService {
     private readonly audit: AuditService,
     private readonly tenant: TenantClient,
     private readonly identity: IdentityClient,
+    private readonly students: StudentsClient,
   ) {}
 
   // --- The organization's users -----------------------------------------------------------------
@@ -39,15 +41,9 @@ export class BranchesService {
       : { organizationId, id: { in: reach.branchIds } };
     return this.prisma.forOrganization(organizationId, async (db) => {
       const branches = await db.branch.findMany({ where, orderBy: { name: 'asc' } });
-      const counts = await db.student.groupBy({
-        by: ['branchId'],
-        where: { organizationId, status: 'ACTIVE' },
-        _count: { _all: true },
-      });
-      return branches.map((b) => ({
-        ...b,
-        students: counts.find((c) => c.branchId === b.id)?._count._all ?? 0,
-      }));
+      // Students are kept by the Students service.
+      const counts = await this.students.currentPerBranch(organizationId);
+      return branches.map((b) => ({ ...b, students: counts[b.id] ?? 0 }));
     });
   }
 
@@ -109,9 +105,9 @@ export class BranchesService {
     }
     return this.prisma.forAllOrganizations(async (db) => {
       const branch = await findBranch(db, organizationId, branchId);
-      const [sections, students, holidays] = await Promise.all([
+      const [sections, { students }, holidays] = await Promise.all([
         db.class.count({ where: { branchId } }),
-        db.student.count({ where: { branchId } }),
+        this.students.usage(organizationId, { branchId }),
         db.holiday.count({ where: { branchId } }),
       ]);
       if (sections + students + holidays > 0) {
@@ -178,7 +174,7 @@ export class BranchesService {
   changeType(organizationId: string, type: OrganizationType) {
     return this.prisma.forAllOrganizations(async (db) => {
       const built = await db.class.count({ where: { organizationId, builtIn: false } });
-      const students = await db.student.count({ where: { organizationId } });
+      const { students } = await this.students.usage(organizationId);
       if (built + students > 0) {
         throw new BadRequestException(
           'The type can only change while the organization has no academic structure and no students',
@@ -262,7 +258,9 @@ export class BranchesService {
         );
       }
       if (status === 'INACTIVE') {
-        const students = await activeStudentCount(db, branchId);
+        const { currentStudents: students } = await this.students.usage(organizationId, {
+          branchId,
+        });
         if (students > 0) {
           throw new BadRequestException(
             `${students} current student(s) still study at ${existing.name}; it can be deactivated once they have left or moved`,

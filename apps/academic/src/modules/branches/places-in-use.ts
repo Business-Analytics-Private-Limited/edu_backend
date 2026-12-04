@@ -30,11 +30,6 @@ export async function assertBranchInUse(db: Db, branchId: string): Promise<void>
   }
 }
 
-/** How many current (ACTIVE) students study at the branch: a branch with students can't close. */
-export function activeStudentCount(db: Db, branchId: string) {
-  return db.student.count({ where: { branchId, status: 'ACTIVE' } });
-}
-
 /**
  * The organization with its type and settings (every academic rule needs them). Organizations
  * belong to the Tenant service (ADR-0040).

@@ -10,6 +10,7 @@
  * Rules: "students.student.update" at the student's branch; a roll number is unique in a
  * section in a year.
  */
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import {
   BadRequestException,
@@ -30,6 +31,7 @@ export class EnrolmentsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly tenant: TenantClient,
+    private readonly academic: AcademicClient,
   ) {}
 
   enrol(organizationId: string, studentId: string, dto: EnrolmentDto, actor: CurrentUser) {
@@ -46,7 +48,7 @@ export class EnrolmentsService {
         );
       }
       const { year, section } = await checkPlacement(
-        db,
+        this.academic,
         this.tenant,
         organizationId,
         student.branchId,

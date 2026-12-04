@@ -60,6 +60,12 @@
       "root": "apps/identity",
       "entryFile": "main",
       "sourceRoot": "apps/identity/src"
+    },
+    "academic": {
+      "type": "application",
+      "root": "apps/academic",
+      "entryFile": "main",
+      "sourceRoot": "apps/academic/src"
     }
   }
 }

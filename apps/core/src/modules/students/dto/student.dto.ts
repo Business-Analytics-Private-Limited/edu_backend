@@ -5,7 +5,6 @@
  */
 import { OmitType, PartialType } from '@nestjs/swagger';
 import {
-  AdmissionNumbering,
   Gender,
   GuardianRelation,
   LearnerLevel,
@@ -560,8 +559,8 @@ export class BranchQuery {
 // --- Admission numbers and import ---------------------------------------------------------------
 
 export class SetNumberingDto {
-  @IsEnum(AdmissionNumbering)
-  mode: AdmissionNumbering;
+  @IsIn(['AUTOMATIC', 'MANUAL'])
+  mode: 'AUTOMATIC' | 'MANUAL';
 
   /** For AUTOMATIC, e.g. "{CODE}{YY}{SEQ:4}" or "{CODE}/{BRANCH}/{SEQ:4}". */
   @IsOptional()

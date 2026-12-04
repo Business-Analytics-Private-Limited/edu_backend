@@ -6,17 +6,6 @@ import { describeAuditCoverage } from '@app/common/testing/audit-coverage';
 
 /** "file :: method" -> why it doesn't log itself. */
 const ALLOWED: Record<string, string> = {
-  'academic/structure.service.ts :: ensurePresets':
-    'built-in years of a new organization (logged with it) or the startup sync',
-  'academic/structure.service.ts :: ensureChild': 'part of set groups / add stream, which log',
-  'academic/structure.service.ts :: deleteIfEmpty': 'part of the deletes that call it, which log',
-  'academic/structure.service.ts :: createWholeCourse':
-    'part of add course / change course (years without specializations), which log',
-  'academic/structure.service.ts :: setYears':
-    'part of add / change course and add specialization, which log',
-  'academic/structure.service.ts :: removeSubtree':
-    'part of delete course, fewer years and the first specialization, which log',
-  'academic/branch-groups.ts :: giveBranchAllGroups': 'part of adding a branch, which logs',
   'attendance/attendance-settings.service.ts :: clearDefault':
     'part of create / update shift, which log',
   'attendance/punches.service.ts :: seen':
@@ -36,10 +25,6 @@ const ALLOWED: Record<string, string> = {
   'students/students.service.ts :: moveCurrent': 'part of section / branch change, which log',
   'students/guardians.service.ts :: link': 'called by admit and add guardian, which log',
   'students/guardians.service.ts :: clearPrimary': 'called by add / update guardian, which log',
-  'branches/branches.service.ts :: removeOrganization':
-    'undoes the setup of an organization that could not be created (Tenant logs creating)',
-  'branches/branches.service.ts :: changeType':
-    'part of changing the organization type, which Tenant logs',
 };
 
 describeAuditCoverage(__dirname, ALLOWED, 50);

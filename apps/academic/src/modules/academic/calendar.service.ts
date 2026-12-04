@@ -11,7 +11,7 @@
  *   - a branch sees the organization's holidays and its own.
  */
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma } from '@eduplatform/prisma-academic';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, canSomewhere } from '@app/common/scope';
 import { PrismaService } from '../../prisma/prisma.service';

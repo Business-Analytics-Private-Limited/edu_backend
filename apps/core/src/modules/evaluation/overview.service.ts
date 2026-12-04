@@ -12,6 +12,7 @@
  *   - average % = the mean of the students' percentages (complete results only);
  *   - a subject's average % counts ABSENT as 0 and leaves EXEMPT out.
  */
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { Injectable } from '@nestjs/common';
 import type { CurrentUser } from '@app/common/current-user';
@@ -28,18 +29,16 @@ export class OverviewService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenant: TenantClient,
+    private readonly academic: AcademicClient,
   ) {}
 
   /** One exam, broken down. */
   exam(organizationId: string, examId: string, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const ctx = await examContext(db, this.tenant, organizationId, examId, actor);
+      const ctx = await examContext(db, this.tenant, this.academic, organizationId, examId, actor);
       const { rows, examRank } = await computeResults(db, ctx);
       const visible = visibleRows(ctx, rows, actor);
-      const branches = await db.branch.findMany({
-        where: { organizationId },
-        select: { id: true, name: true },
-      });
+      const branches = await this.academic.branches(organizationId);
       const branchName = new Map(branches.map((b) => [b.id, b.name]));
       const groupOf = (classId: string) => {
         const path = ctx.tree.path(classId);
@@ -127,7 +126,14 @@ export class OverviewService {
         });
         const result = [];
         for (const exam of exams.filter((e) => mayView(actor, e))) {
-          const ctx = await examContext(db, this.tenant, organizationId, exam.id, actor);
+          const ctx = await examContext(
+            db,
+            this.tenant,
+            this.academic,
+            organizationId,
+            exam.id,
+            actor,
+          );
           const { rows, examRank } = await computeResults(db, ctx);
           const s = summaryOf(visibleRows(ctx, rows, actor), examRank);
           result.push({

@@ -19,8 +19,6 @@ import { SERVICE_GUARDS } from '@app/common/guards/service-guards';
 import { ClientsModule } from '@app/common/clients/clients.module';
 import { EventsModule } from '@app/common/events/events.module';
 import { RequestLoggerMiddleware } from '@app/common/middleware/request-logger.middleware';
-import { AcademicModule } from './modules/academic/academic.module';
-import { BranchesModule } from './modules/branches/branches.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AuditModule } from '@app/common/audit/audit.module';
 import { EvaluationModule } from './modules/evaluation/evaluation.module';
@@ -46,8 +44,6 @@ import { PrismaService } from './prisma/prisma.service';
 
     // Features
     HealthModule,
-    BranchesModule,
-    AcademicModule,
     StudentsModule,
     AttendanceModule,
     EvaluationModule,

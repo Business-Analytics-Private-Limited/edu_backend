@@ -28,7 +28,6 @@ import { StudentLookupService } from '../students/student-lookup.service';
 import { atLocalTime, localDay, mergeWins, statusFromPunches } from './attendance-rules';
 import { AttendanceSettingsService, EffectiveSettings } from './attendance-settings.service';
 import { hashSecret } from './device-keys';
-import { findOrganization } from '../branches/places-in-use';
 import { currentRecords, saveMark, saveStaffMark } from './records';
 import { addDays, daysBefore, parseDay, todayIn } from './working-days';
 
@@ -102,7 +101,7 @@ export class PunchesService {
 
   /** An "iclock" device's ATTLOG upload (times in the organization's time zone). */
   async receiveIclock(device: AttendanceDevice, body: string): Promise<PunchSummary> {
-    const { timeZone } = await findOrganization(this.tenant, device.organizationId);
+    const { timeZone } = await this.tenant.organization(device.organizationId);
     const punches = readIclockLines(body, timeZone);
     if (punches.length === 0) {
       await this.seen(device);

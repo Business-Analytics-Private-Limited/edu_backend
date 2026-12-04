@@ -10,6 +10,7 @@ export const DATABASES = [
   { service: 'core', schema: 'prisma/schema.prisma', own: false },
   { service: 'tenant', schema: 'apps/tenant/prisma/schema.prisma', own: true, seed: true },
   { service: 'identity', schema: 'apps/identity/prisma/schema.prisma', own: true, seed: true },
+  { service: 'academic', schema: 'apps/academic/prisma/schema.prisma', own: true },
   { service: 'audit', schema: 'apps/audit/prisma/schema.prisma', own: true },
   { service: 'files', schema: 'apps/files/prisma/schema.prisma', own: true },
 ];

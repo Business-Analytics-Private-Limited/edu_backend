@@ -10,12 +10,13 @@
  * The status of a check-in comes from the branch's staff shift (Late after start + grace, ...).
  * Staff are read through the Identity service (IdentityClient).
  */
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse, findBranch } from '../branches/places-in-use';
+import { assertBranchInUse, findBranch } from '@app/common/academic/places';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { atLocalTime, statusFromPunches, timeOf } from './attendance-rules';
 import { AttendanceSettingsService } from './attendance-settings.service';
@@ -30,6 +31,7 @@ export class StaffAttendanceService {
     private readonly audit: AuditService,
     private readonly staff: IdentityClient,
     private readonly settings: AttendanceSettingsService,
+    private readonly academic: AcademicClient,
   ) {}
 
   /** My record today (and where I can check in). */
@@ -39,10 +41,10 @@ export class StaffAttendanceService {
       const settings = await this.settings.effective(db, organizationId, null);
       const today = todayIn(settings.timeZone);
       const branchIds = await this.myBranches(db, actor);
-      const branches = await db.branch.findMany({
-        where: { id: { in: branchIds }, organizationId },
-        select: { id: true, name: true },
-      });
+      const branches = (await this.academic.branches(organizationId, branchIds)).map((b) => ({
+        id: b.id,
+        name: b.name,
+      }));
       const record = await db.attendanceStaffRecord.findFirst({
         where: { userId: actor.id, date: parseDay(today)!, isCurrent: true },
       });
@@ -67,7 +69,7 @@ export class StaffAttendanceService {
     const organizationId = actor.organizationId!;
     return this.prisma.forOrganization(organizationId, async (db) => {
       const branchId = await this.pickBranch(db, actor, dto.branchId);
-      await assertBranchInUse(db, branchId);
+      await assertBranchInUse(this.academic, organizationId, branchId);
       const settings = await this.settings.effective(db, organizationId, branchId);
       const today = todayIn(settings.timeZone);
       const date = parseDay(today)!;
@@ -157,7 +159,7 @@ export class StaffAttendanceService {
   /** The staff of a branch on a day, with their record. */
   day(organizationId: string, query: StaffDayQuery, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const branch = await findBranch(db, organizationId, query.branchId);
+      const branch = await findBranch(this.academic, organizationId, query.branchId);
       if (!can(actor, 'attendance.staff.view', { branchId: branch.id })) {
         throw new NotFoundException('Branch not found');
       }
@@ -199,10 +201,10 @@ export class StaffAttendanceService {
   /** An admin marks or corrects staff of a branch for a day. */
   mark(organizationId: string, dto: MarkStaffDto, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const branch = await findBranch(db, organizationId, dto.branchId);
+      const branch = await findBranch(this.academic, organizationId, dto.branchId);
       const place = { branchId: branch.id };
       assertCan(actor, 'attendance.staff.mark', place);
-      await assertBranchInUse(db, branch.id);
+      await assertBranchInUse(this.academic, organizationId, branch.id);
       const date = this.parse(dto.date);
       const settings = await this.settings.effective(db, organizationId, branch.id);
       const today = todayIn(settings.timeZone);
@@ -269,11 +271,8 @@ export class StaffAttendanceService {
   private async myBranches(db: Db, actor: CurrentUser): Promise<string[]> {
     const own = await this.staff.staffBranches(actor.organizationId!, actor.id);
     if (actor.grants.some((g) => !g.branchId && g.permissions.includes('attendance.staff.self'))) {
-      const all = await db.branch.findMany({
-        where: { organizationId: actor.organizationId!, status: 'ACTIVE' },
-        select: { id: true },
-      });
-      return all.map((b) => b.id);
+      const all = await this.academic.branches(actor.organizationId!);
+      return all.filter((b) => b.status === 'ACTIVE').map((b) => b.id);
     }
     return own.filter((b) => can(actor, 'attendance.staff.self', { branchId: b }));
   }

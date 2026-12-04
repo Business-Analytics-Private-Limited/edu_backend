@@ -8,8 +8,9 @@
  *   - managing years needs the permission for the whole organization; anyone with
  *     "academic.year.view" (at any branch) may see them.
  */
+import { StudentsClient } from '@app/common/clients/students.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { AcademicYear, Prisma } from '@prisma/client';
+import { AcademicYear, Prisma } from '@eduplatform/prisma-academic';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, canSomewhere } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
@@ -23,6 +24,7 @@ export class AcademicYearsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly students: StudentsClient,
   ) {}
 
   /** The organization's years, newest first. */
@@ -109,7 +111,8 @@ export class AcademicYearsService {
       if (existing.status !== 'PLANNED') {
         throw new BadRequestException('Only a planned academic year can be deleted');
       }
-      if ((await db.enrolment.count({ where: { academicYearId: id } })) > 0) {
+      const { enrolments } = await this.students.usage(organizationId, { academicYearId: id });
+      if (enrolments > 0) {
         throw new BadRequestException('Students are already placed in this academic year');
       }
       await db.academicYear.delete({ where: { id } });

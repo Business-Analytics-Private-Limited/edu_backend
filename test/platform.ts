@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { OutboxRelay } from '@app/common/events/outbox-relay';
 import { SERVICES, type ServiceName } from '@app/common/services';
 import { createApp as createGateway } from '../apps/gateway/src/app';
+import { createApp as createAcademic } from '../apps/academic/src/app';
 import { createApp as createAudit } from '../apps/audit/src/app';
 import { createApp as createCore } from '../apps/core/src/app';
 import { createApp as createFiles } from '../apps/files/src/app';
@@ -21,6 +22,7 @@ const factories: Record<string, AppFactory> = {
   core: createCore,
   tenant: createTenant,
   identity: createIdentity,
+  academic: createAcademic,
   files: createFiles,
   audit: createAudit,
 };

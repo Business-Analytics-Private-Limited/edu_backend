@@ -21,6 +21,7 @@
  *
  * Permission at the branch: "students.enrolment.promote".
  */
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
@@ -28,10 +29,10 @@ import { Prisma } from '@prisma/client';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { byOrder, ClassTree } from '../academic/class-tree';
-import { PRESETS } from '../academic/presets';
+import { byOrder, ClassTree } from '@app/common/academic/class-tree';
+import { PRESETS } from '@app/common/organization-types';
 import { AuditService } from '@app/common/audit/audit.service';
-import { findBranch, findOrganization } from '../branches/places-in-use';
+import { findBranch } from '@app/common/academic/places';
 import { ApplyPromotionDto, PromotionQuery } from './dto/student.dto';
 import { checkPlacement, closePortalLogins, rollHolder } from './placement';
 
@@ -54,13 +55,14 @@ export class PromotionsService {
     private readonly audit: AuditService,
     private readonly tenant: TenantClient,
     private readonly identity: IdentityClient,
+    private readonly academic: AcademicClient,
   ) {}
 
   preview(organizationId: string, query: PromotionQuery, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
       const { branch, fromYear, toYear } = await this.checkYears(db, organizationId, query, actor);
-      const tree = await ClassTree.load(db, organizationId);
-      const organization = await findOrganization(this.tenant, organizationId);
+      const tree = await this.academic.classTree(organizationId);
+      const organization = await this.tenant.organization(organizationId);
       const yearLevel = PRESETS[organization.type].yearLevel;
 
       const enrolments = await db.enrolment.findMany({
@@ -142,7 +144,7 @@ export class PromotionsService {
         if (!choice.toSectionId && !choice.complete) continue; // skip this section
         if (choice.studentIds?.length === 0) continue; // nobody chosen in this section
         if (choice.toSectionId) {
-          await checkPlacement(db, this.tenant, organizationId, branch.id, {
+          await checkPlacement(this.academic, this.tenant, organizationId, branch.id, {
             academicYearId: toYear.id,
             classId: choice.toSectionId,
           });
@@ -241,17 +243,17 @@ export class PromotionsService {
   /** The promotions applied at a branch, newest first (for the "Undo" list). */
   listRuns(organizationId: string, branchId: string, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      await findBranch(db, organizationId, branchId);
+      await findBranch(this.academic, organizationId, branchId);
       assertCan(actor, 'students.enrolment.promote', { branchId });
       const runs = await db.promotionRun.findMany({
         where: { branchId },
         orderBy: { createdAt: 'desc' },
         take: 20,
       });
-      const years = await db.academicYear.findMany({
-        where: { id: { in: runs.flatMap((r) => [r.fromYearId, r.toYearId]) } },
-        select: { id: true, name: true },
-      });
+      const years = await this.academic.academicYears(
+        organizationId,
+        runs.flatMap((r) => [r.fromYearId, r.toYearId]),
+      );
       const name = new Map(years.map((y) => [y.id, y.name]));
       return runs.map(({ items, ...run }) => ({
         ...run,
@@ -345,11 +347,11 @@ export class PromotionsService {
     q: { branchId: string; fromYearId: string; toYearId: string },
     actor: CurrentUser,
   ) {
-    const branch = await findBranch(db, organizationId, q.branchId);
+    const branch = await findBranch(this.academic, organizationId, q.branchId);
     assertCan(actor, 'students.enrolment.promote', { branchId: branch.id });
     const [fromYear, toYear] = await Promise.all([
-      db.academicYear.findFirst({ where: { id: q.fromYearId, organizationId } }),
-      db.academicYear.findFirst({ where: { id: q.toYearId, organizationId } }),
+      this.academic.academicYear(organizationId, q.fromYearId),
+      this.academic.academicYear(organizationId, q.toYearId),
     ]);
     if (!fromYear || !toYear) {
       throw new BadRequestException("Both academic years must be the organization's");

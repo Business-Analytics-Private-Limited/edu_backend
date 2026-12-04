@@ -4,7 +4,7 @@
  */
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { PrismaService } from '../apps/core/src/prisma/prisma.service';
+import { PrismaService } from '../apps/academic/src/prisma/prisma.service';
 import { branchId, createOrganization, createTestApp, loginSuperAdmin, loginUser } from './helpers';
 import { fromService } from './platform';
 
@@ -76,7 +76,7 @@ describe('Organization area', () => {
   });
 
   it('the database safety net hides other organizations even when a query forgets its filter', async () => {
-    const prisma = fromService('core', PrismaService);
+    const prisma = fromService('academic', PrismaService);
 
     // As organization B, with NO "where organizationId" filter: still nothing of A.
     const seenByB = await prisma.forOrganization(orgB, (db) => db.branch.findMany());

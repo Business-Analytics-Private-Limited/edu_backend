@@ -17,8 +17,8 @@ import type { AttendanceStatus } from '@prisma/client';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { AcademicLookupService } from '../academic/academic-lookup.service';
-import { findBranch } from '../branches/places-in-use';
+import { AcademicClient } from '@app/common/clients/academic.client';
+import { findBranch } from '@app/common/academic/places';
 import { StudentLookupService } from '../students/student-lookup.service';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { Counts, emptyCounts, percentage, SHORT } from './attendance-rules';
@@ -65,7 +65,7 @@ const nice = (day: string) =>
 export class ReportsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly academic: AcademicLookupService,
+    private readonly academic: AcademicClient,
     private readonly students: StudentLookupService,
     private readonly staff: IdentityClient,
     private readonly settings: AttendanceSettingsService,
@@ -78,11 +78,11 @@ export class ReportsService {
         // The place of the report: the section's branch, or the branch.
         let branchId = query.branchId;
         if (query.classId) {
-          const section = await this.academic.section(db, organizationId, query.classId);
+          const section = await this.academic.section(organizationId, query.classId);
           branchId = section.branchId;
         }
         if (!branchId) throw new BadRequestException('Choose a branch or a section');
-        const branch = await findBranch(db, organizationId, branchId);
+        const branch = await findBranch(this.academic, organizationId, branchId);
         const place = { branchId: branch.id };
         assertCan(
           actor,
@@ -120,8 +120,8 @@ export class ReportsService {
     const day = ctx.query.date ?? ctx.today;
     const date = parse(day);
     const [sections, year] = await Promise.all([
-      this.academic.sectionsOf(ctx.db, ctx.organizationId, ctx.branch.id),
-      this.academic.yearOn(ctx.db, ctx.organizationId, date),
+      this.academic.sectionsOf(ctx.organizationId, ctx.branch.id),
+      this.academic.yearOn(ctx.organizationId, date),
     ]);
     const [enrolled, records] = await Promise.all([
       year
@@ -163,8 +163,8 @@ export class ReportsService {
     const from = parse(`${month}-01`);
     const next = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 1));
     const to = addDays(next, -1);
-    const section = await this.academic.section(ctx.db, ctx.organizationId, ctx.query.classId);
-    const tree = await this.academic.tree(ctx.db, ctx.organizationId);
+    const section = await this.academic.section(ctx.organizationId, ctx.query.classId);
+    const tree = await this.academic.classTree(ctx.organizationId);
     const [records, calendar] = await Promise.all([
       ctx.db.attendanceRecord.findMany({
         where: { classId: section.id, date: { gte: from, lte: to }, period: 0, isCurrent: true },
@@ -175,7 +175,7 @@ export class ReportsService {
     // Everyone placed in the section at the end of the month (or today), plus anyone with a
     // record there that month.
     const lastDay = to < parse(ctx.today) ? to : parse(ctx.today);
-    const year = await this.academic.yearOn(ctx.db, ctx.organizationId, lastDay);
+    const year = await this.academic.yearOn(ctx.organizationId, lastDay);
     const placed = year ? await this.students.placedIn(ctx.db, section.id, year.id, lastDay) : [];
     const ids = [
       ...new Set([...placed.map((p) => p.studentId), ...records.map((r) => r.studentId)]),
@@ -223,7 +223,7 @@ export class ReportsService {
   /** Each student's counts and %; `onlyDefaulters` keeps those under the threshold. */
   private async studentPercentage(ctx: Ctx, onlyDefaulters: boolean): Promise<ReportTable> {
     const { from, to, label } = this.range(ctx);
-    const tree = await this.academic.tree(ctx.db, ctx.organizationId);
+    const tree = await this.academic.classTree(ctx.organizationId);
     const records = await ctx.db.attendanceRecord.findMany({
       where: {
         ...(ctx.query.classId ? { classId: ctx.query.classId } : { branchId: ctx.branch.id }),
@@ -271,7 +271,7 @@ export class ReportsService {
   private async classSummary(ctx: Ctx): Promise<ReportTable> {
     const { from, to, until, label } = this.range(ctx);
     const [sections, records, working] = await Promise.all([
-      this.academic.sectionsOf(ctx.db, ctx.organizationId, ctx.branch.id),
+      this.academic.sectionsOf(ctx.organizationId, ctx.branch.id),
       ctx.db.attendanceRecord.findMany({
         where: {
           branchId: ctx.branch.id,

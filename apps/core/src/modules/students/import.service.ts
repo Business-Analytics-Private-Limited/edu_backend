@@ -23,6 +23,7 @@
  * Admission numbers: the organization admin chooses AUTOMATIC (from a pattern) or MANUAL
  * ("students.settings.update" for the whole organization).
  */
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
@@ -40,9 +41,7 @@ import type { CurrentUser } from '@app/common/current-user';
 import { paginated, toSkipTake } from '@app/common/pagination';
 import { assertCan, can, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { ClassTree } from '../academic/class-tree';
 import { AuditService } from '@app/common/audit/audit.service';
-import { findOrganization } from '../branches/places-in-use';
 import { admissionNumberFor, checkPattern, render } from './admission-numbers';
 import {
   GuardianDto,
@@ -137,6 +136,7 @@ export class ImportService {
     private readonly guardians: GuardiansService,
     private readonly tenant: TenantClient,
     private readonly identity: IdentityClient,
+    private readonly academic: AcademicClient,
   ) {}
 
   importStudents(organizationId: string, dto: ImportStudentsDto, actor: CurrentUser) {
@@ -144,20 +144,24 @@ export class ImportService {
     return this.prisma.forOrganization(
       organizationId,
       async (db) => {
-        const section = await db.class.findFirst({
-          where: { id: dto.sectionId, organizationId },
-          include: { branch: true },
-        });
-        if (!section?.branch) throw new BadRequestException('Choose a section');
-        const branch = section.branch;
+        const tree = await this.academic.classTree(organizationId);
+        const section = tree.get(dto.sectionId);
+        if (!section?.branchId) throw new BadRequestException('Choose a section');
+        const branch = await this.academic.branch(organizationId, section.branchId);
         const place = { branchId: branch.id };
         assertCan(actor, 'students.student.import', place);
         assertCan(actor, 'students.student.create', place);
-        const { year } = await checkPlacement(db, this.tenant, organizationId, branch.id, {
-          academicYearId: dto.academicYearId,
-          classId: section.id,
-        });
-        const organization = await findOrganization(this.tenant, organizationId);
+        const { year } = await checkPlacement(
+          this.academic,
+          this.tenant,
+          organizationId,
+          branch.id,
+          {
+            academicYearId: dto.academicYearId,
+            classId: section.id,
+          },
+        );
+        const organization = await this.tenant.organization(organizationId);
 
         const { ready, excluded } = await this.check(db, organization, section.id, year.id, dto);
         const answer = {
@@ -239,7 +243,6 @@ export class ImportService {
             await this.guardians.link(db, organizationId, student.id, guardian);
           }
         }
-        const tree = await ClassTree.load(db, organizationId);
         await this.audit.log(db, actor, {
           action: 'import',
           entity: 'students',
@@ -280,7 +283,7 @@ export class ImportService {
           ...toSkipTake(query),
         }),
         db.importRun.count({ where }),
-        ClassTree.load(db, organizationId),
+        this.academic.classTree(organizationId),
       ]);
       const names = await this.namesFor(db, organizationId, runs);
       return paginated(
@@ -307,7 +310,7 @@ export class ImportService {
       const place = { branchId: run.branchId };
       assertCan(actor, 'students.student.import', place);
       const [tree, students, names] = await Promise.all([
-        ClassTree.load(db, organizationId),
+        this.academic.classTree(organizationId),
         db.student.findMany({
           where: { importRunId: run.id },
           orderBy: { importRow: 'asc' },
@@ -357,7 +360,7 @@ export class ImportService {
       checkPattern(pattern);
     }
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const before = await findOrganization(this.tenant, organizationId);
+      const before = await this.tenant.organization(organizationId);
       const organization = await this.tenant.updateSettings(
         organizationId,
         { admissionNumbering: dto.mode, admissionNoPattern: pattern },
@@ -663,14 +666,11 @@ export class ImportService {
     runs: { branchId: string; academicYearId: string; importedBy: string }[],
   ) {
     const [branches, years, users] = await Promise.all([
-      db.branch.findMany({
-        where: { id: { in: runs.map((r) => r.branchId) } },
-        select: { id: true, name: true },
-      }),
-      db.academicYear.findMany({
-        where: { id: { in: runs.map((r) => r.academicYearId) } },
-        select: { id: true, name: true },
-      }),
+      this.academic.branches(organizationId, [...new Set(runs.map((r) => r.branchId))]),
+      this.academic.academicYears(
+        organizationId,
+        runs.map((r) => r.academicYearId),
+      ),
       this.identity.userNames(
         organizationId,
         runs.map((r) => r.importedBy),

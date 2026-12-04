@@ -1,12 +1,13 @@
 import { Module } from '@nestjs/common';
 import { AcademicController } from './academic.controller';
-import { AcademicLookupService } from './academic-lookup.service';
 import { AcademicYearsService } from './academic-years.service';
 import { CalendarService } from './calendar.service';
 import { ChaptersService } from './chapters.service';
 import { StructureService } from './structure.service';
 import { SubjectsCalendarController } from './subjects-calendar.controller';
 import { SubjectsService } from './subjects.service';
+import { InternalAcademicController } from './internal-academic.controller';
+import { InternalAcademicService } from './internal-academic.service';
 
 /**
  * The Academic module (ADR-0019, ADR-0030): academic years, the academic structure (classes,
@@ -14,16 +15,14 @@ import { SubjectsService } from './subjects.service';
  * days, holidays).
  */
 @Module({
-  controllers: [AcademicController, SubjectsCalendarController],
+  controllers: [AcademicController, SubjectsCalendarController, InternalAcademicController],
   providers: [
     AcademicYearsService,
     StructureService,
     SubjectsService,
     CalendarService,
     ChaptersService,
-    AcademicLookupService,
+    InternalAcademicService,
   ],
-  // How other modules read the structure and calendar (ADR-0039).
-  exports: [AcademicLookupService],
 })
 export class AcademicModule {}

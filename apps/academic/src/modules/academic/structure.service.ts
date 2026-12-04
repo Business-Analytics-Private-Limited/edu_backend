@@ -31,6 +31,7 @@
  * code and are switched off rather than deleted; a class with classes or students under it can't
  * be deleted.
  */
+import { StudentsClient } from '@app/common/clients/students.client';
 import {
   BadRequestException,
   ConflictException,
@@ -39,7 +40,7 @@ import {
   NotFoundException,
   OnApplicationBootstrap,
 } from '@nestjs/common';
-import type { Class } from '@prisma/client';
+import type { Class } from '@eduplatform/prisma-academic';
 import { OrganizationInfo, TenantClient } from '@app/common/clients/tenant.client';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, canSomewhere } from '@app/common/scope';
@@ -47,7 +48,7 @@ import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
 import { assertBranchInUse, findBranch, findOrganization } from '../branches/places-in-use';
 import { GROUP_LEVEL, groupCodeOf, organizationGroupCodes } from './branch-groups';
-import { byOrder, ClassTree } from './class-tree';
+import { byOrder, ClassTree, loadClassTree } from './class-tree';
 import {
   AddCourseDto,
   AddSpecializationDto,
@@ -110,6 +111,7 @@ export class StructureService implements OnApplicationBootstrap {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly tenant: TenantClient,
+    private readonly students: StudentsClient,
   ) {}
 
   /**
@@ -149,7 +151,7 @@ export class StructureService implements OnApplicationBootstrap {
       const topCodes = new Set(classes.filter((c) => c.level === 1).map((c) => c.code));
       const groupCodes = new Set(classes.filter((c) => c.level === 2).map((c) => c.code));
       // How many sections (in every branch) are under each class, for the screens' tables.
-      const tree = await ClassTree.load(db, organizationId);
+      const tree = await loadClassTree(db, organizationId);
       const sectionCounts: Record<string, number> = {};
       for (const c of classes) {
         sectionCounts[c.id] = tree.below(c.id).filter((id) => tree.get(id)?.branchId).length;
@@ -186,7 +188,7 @@ export class StructureService implements OnApplicationBootstrap {
       if (!can(actor, 'academic.structure.view', { branchId })) {
         throw new NotFoundException('Branch not found');
       }
-      const tree = await ClassTree.load(db, organizationId);
+      const tree = await loadClassTree(db, organizationId);
       const sections = tree.classes
         .filter((c) => c.branchId === branchId)
         .map((c) => ({ ...c, path: tree.label(c.parentId!) }))
@@ -479,7 +481,7 @@ export class StructureService implements OnApplicationBootstrap {
       const course = await this.findClass(db, organizationId, courseId);
       if (course.level !== 1) throw new BadRequestException('Choose a course');
       await this.checkCodeFree(db, course.id, null, dto.code);
-      const tree = await ClassTree.load(db, organizationId);
+      const tree = await loadClassTree(db, organizationId);
       const whole = tree.children(course.id).find((c) => c.placeholder);
       if (whole && !this.hasSections(tree, whole.id)) await this.removeSubtree(db, tree, whole.id);
       const specialization = await db.class.create({
@@ -525,7 +527,7 @@ export class StructureService implements OnApplicationBootstrap {
       if (dto.years !== undefined) {
         let target: Class = existing;
         if (existing.level === 1) {
-          const tree = await ClassTree.load(db, organizationId);
+          const tree = await loadClassTree(db, organizationId);
           const children = tree.children(existing.id);
           if (children.some((c) => !c.placeholder)) {
             throw new BadRequestException(
@@ -554,7 +556,7 @@ export class StructureService implements OnApplicationBootstrap {
     return this.prisma.forOrganization(organizationId, async (db) => {
       await this.requireType(db, organizationId, 'DEGREE', 'ENGINEERING');
       const existing = await this.findProgramme(db, organizationId, id);
-      const tree = await ClassTree.load(db, organizationId);
+      const tree = await loadClassTree(db, organizationId);
       const sections = tree.below(id).filter((c) => tree.get(c)?.branchId);
       if (sections.length > 0) {
         throw new BadRequestException(
@@ -602,7 +604,7 @@ export class StructureService implements OnApplicationBootstrap {
    * at the end, and removed from the end only while they have no sections.
    */
   private async setYears(db: Db, organizationId: string, parent: Class, count: number) {
-    const tree = await ClassTree.load(db, organizationId);
+    const tree = await loadClassTree(db, organizationId);
     const years = tree.children(parent.id);
     for (const year of years.slice(count).reverse()) {
       if (this.hasSections(tree, year.id)) {
@@ -678,7 +680,7 @@ export class StructureService implements OnApplicationBootstrap {
       if (!parent.isActive) throw new BadRequestException(`${parent.name} is not in use`);
       if (organization.type === 'INTERMEDIATE') {
         // Only under a group this branch runs (ADR-0032).
-        const tree = await ClassTree.load(db, organizationId);
+        const tree = await loadClassTree(db, organizationId);
         const groupCode = groupCodeOf(tree, parent.id);
         const runs =
           groupCode &&
@@ -738,7 +740,7 @@ export class StructureService implements OnApplicationBootstrap {
       ).map((r) => r.groupCode);
       const removed = current.filter((code) => !codes.includes(code));
       if (removed.length > 0) {
-        const tree = await ClassTree.load(db, organizationId);
+        const tree = await loadClassTree(db, organizationId);
         const blocking = tree.classes.filter(
           (c) => c.branchId === branchId && removed.includes(groupCodeOf(tree, c.id) ?? ''),
         );
@@ -919,9 +921,9 @@ export class StructureService implements OnApplicationBootstrap {
    * otherwise "<name> <hasChildren>", e.g. "JEE Mains has sections; delete those first".
    */
   private async deleteIfEmpty(db: Db, c: Class, hasChildren: string) {
-    const [children, enrolments] = await Promise.all([
+    const [children, { enrolments }] = await Promise.all([
       db.class.count({ where: { parentId: c.id } }),
-      db.enrolment.count({ where: { classId: c.id } }),
+      this.students.usage(c.organizationId, { classId: c.id }),
     ]);
     if (children > 0) throw new BadRequestException(`${c.name} ${hasChildren}`);
     if (enrolments > 0) {

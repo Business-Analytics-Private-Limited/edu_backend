@@ -18,7 +18,7 @@ import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, canSomewhere } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
-import { ClassTree } from './class-tree';
+import { loadClassTree } from './class-tree';
 import { CreateSubjectDto, SetClassSubjectsDto, UpdateSubjectDto } from './dto/academic.dto';
 
 const WHOLE_ORGANIZATION = {};
@@ -103,7 +103,7 @@ export class SubjectsService {
       throw new NotFoundException('Class not found');
     }
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const tree = await ClassTree.load(db, organizationId);
+      const tree = await loadClassTree(db, organizationId);
       const found = tree.get(classId);
       if (!found) throw new NotFoundException('Class not found');
       const ancestors = tree.path(classId).slice(0, -1);

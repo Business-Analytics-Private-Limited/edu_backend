@@ -13,13 +13,14 @@
  *
  * Needs attendance.record.import at the branch.
  */
+import { AcademicClient } from '@app/common/clients/academic.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AttendanceStatus } from '@prisma/client';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, reachOf } from '@app/common/scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse, findBranch } from '../branches/places-in-use';
+import { assertBranchInUse, findBranch } from '@app/common/academic/places';
 import { StudentLookupService } from '../students/student-lookup.service';
 import { readStatus } from './attendance-rules';
 import { AttendanceSettingsService } from './attendance-settings.service';
@@ -57,16 +58,17 @@ export class AttendanceImportService {
     private readonly audit: AuditService,
     private readonly settings: AttendanceSettingsService,
     private readonly students: StudentLookupService,
+    private readonly academic: AcademicClient,
   ) {}
 
   run(organizationId: string, dto: ImportAttendanceDto, actor: CurrentUser) {
     return this.prisma.forOrganization(
       organizationId,
       async (db) => {
-        const branch = await findBranch(db, organizationId, dto.branchId);
+        const branch = await findBranch(this.academic, organizationId, dto.branchId);
         const place = { branchId: branch.id };
         assertCan(actor, 'attendance.record.import', place);
-        await assertBranchInUse(db, branch.id);
+        await assertBranchInUse(this.academic, organizationId, branch.id);
         const settings = await this.settings.effective(db, organizationId, branch.id);
         const today = todayIn(settings.timeZone);
         const lockedBefore = daysBefore(today, settings.lockDays);

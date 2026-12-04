@@ -1,3 +1,4 @@
+import { InternalEvaluationController } from './internal-evaluation.controller';
 import { Module } from '@nestjs/common';
 import { EvaluationController } from './evaluation.controller';
 import { ExamTypesService } from './exam-types.service';
@@ -12,7 +13,7 @@ import { ReportCardsService } from './report-cards.service';
  * results; part 2 (ADR-0037): grading schemes, report cards, overviews. Its tables keep other modules' records as plain ids, so it can become its own service.
  */
 @Module({
-  controllers: [EvaluationController],
+  controllers: [EvaluationController, InternalEvaluationController],
   providers: [
     ExamTypesService,
     ExamsService,

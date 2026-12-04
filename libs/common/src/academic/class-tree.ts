@@ -2,7 +2,8 @@
  * The organization's academic structure as an in-memory tree, for labels and lookups that many
  * modules need (students, attendance, promotion, import, portal):
  *
- *   const tree = await ClassTree.load(db, organizationId);
+ *   const tree = await academic.classTree(organizationId);   (AcademicClient; in the Academic
+ *                                    service itself: loadClassTree(db, organizationId))
  *   tree.label(sectionId)          "Junior (1st Year) › MPC › JEE Mains › JEE-A" (B.Com › 1st Year
  *                                  › A for a course without specializations, ADR-0033)
  *   tree.path(sectionId)           [Junior, MPC, JEE Mains, JEE-A]
@@ -11,10 +12,29 @@
  * The structure is small (tens to a few hundred classes), so loading it whole is simpler and
  * faster than walking the tree with one query per step.
  */
-import type { Class } from '@prisma/client';
-import type { Db } from '../../prisma/prisma.service';
 
-export class ClassTree {
+/** The fields of a class the tree works with (a row of the Academic service's classes table). */
+export interface ClassNode {
+  id: string;
+  parentId: string | null;
+  branchId: string | null;
+  level: number;
+  name: string;
+  code: string;
+  sortOrder: number;
+  isActive: boolean;
+  placeholder: boolean;
+}
+
+/** A class as the Academic service answers it (internal API, AcademicClient). */
+export interface ClassInfo extends ClassNode {
+  organizationId: string;
+  builtIn: boolean;
+  longTerm: boolean;
+  nextClassId: string | null;
+}
+
+export class ClassTree<Class extends ClassNode = ClassInfo> {
   private readonly byId: Map<string, Class>;
   private readonly childrenOf = new Map<string, Class[]>();
 
@@ -24,10 +44,6 @@ export class ClassTree {
       if (!c.parentId) continue;
       this.childrenOf.set(c.parentId, [...(this.childrenOf.get(c.parentId) ?? []), c]);
     }
-  }
-
-  static async load(db: Db, organizationId: string): Promise<ClassTree> {
-    return new ClassTree(await db.class.findMany({ where: { organizationId } }));
   }
 
   get(id: string): Class | undefined {
