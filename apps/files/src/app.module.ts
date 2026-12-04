@@ -12,6 +12,7 @@ import { FilesService } from './files/files.service';
 import { Storage } from './files/storage';
 import { PrismaModule } from './prisma/prisma.module';
 import { PrismaService } from './prisma/prisma.service';
+import { HealthModule } from '@app/common/health/health.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { PrismaService } from './prisma/prisma.service';
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
     PrismaModule,
     EventsModule.forService(PrismaService),
+    HealthModule.forService(PrismaService),
   ],
   controllers: [FilesController],
   providers: [Storage, FilesService, ...SERVICE_GUARDS],

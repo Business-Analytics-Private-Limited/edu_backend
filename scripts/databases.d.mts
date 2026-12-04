@@ -2,7 +2,6 @@
 export interface DatabaseInfo {
   service: string;
   schema: string;
-  own: boolean;
   /** Has apps/<service>/prisma/seed.ts. */
   seed?: boolean;
 }

@@ -19,6 +19,7 @@ import { RolesModule } from './modules/roles/roles.module';
 import { UsersModule } from './modules/users/users.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PrismaService } from './prisma/prisma.service';
+import { HealthModule } from '@app/common/health/health.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { PrismaService } from './prisma/prisma.service';
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
     PrismaModule,
     EventsModule.forService(PrismaService),
+    HealthModule.forService(PrismaService),
     AuditModule,
     AuthModule,
     UsersModule,

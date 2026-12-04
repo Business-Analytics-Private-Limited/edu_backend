@@ -10,8 +10,8 @@ import { OutboxRelay } from '@app/common/events/outbox-relay';
 import { SERVICES, type ServiceName } from '@app/common/services';
 import { createApp as createGateway } from '../apps/gateway/src/app';
 import { createApp as createAcademic } from '../apps/academic/src/app';
+import { createApp as createAttendance } from '../apps/attendance/src/app';
 import { createApp as createAudit } from '../apps/audit/src/app';
-import { createApp as createCore } from '../apps/core/src/app';
 import { createApp as createEvaluation } from '../apps/evaluation/src/app';
 import { createApp as createFiles } from '../apps/files/src/app';
 import { createApp as createIdentity } from '../apps/identity/src/app';
@@ -22,11 +22,11 @@ import { createApp as createTenant } from '../apps/tenant/src/app';
 type AppFactory = (options: { logger?: false }) => Promise<INestApplication>;
 
 const factories: Record<string, AppFactory> = {
-  core: createCore,
   tenant: createTenant,
   identity: createIdentity,
   academic: createAcademic,
   students: createStudents,
+  attendance: createAttendance,
   evaluation: createEvaluation,
   files: createFiles,
   audit: createAudit,
@@ -86,7 +86,10 @@ export async function startPlatform(): Promise<INestApplication> {
 /** Sends every service's waiting events now (twice: handling one may create another). */
 export async function flushEvents(): Promise<void> {
   for (let round = 0; round < 2; round++) {
-    for (const app of running.values()) await app.get(OutboxRelay).runOnce();
+    for (const [name, app] of running) {
+      // The Portal service has no database, so no outbox.
+      if (name !== 'portal') await app.get(OutboxRelay).runOnce();
+    }
   }
 }
 

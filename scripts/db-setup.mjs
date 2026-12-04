@@ -5,7 +5,7 @@
  *   npm run db:reset     DELETES the development database and creates it again empty,
  *                     then migrates and seeds it (see package.json)
  *
- * Creates the development databases: "eduplatform" and one per service, e.g. "eduplatform_audit"
+ * Creates the development databases: one per service, e.g. "eduplatform_audit"
  * (ADR-0040). (Automated tests make their own temporary ones.)
  * Needs DATABASE_ADMIN_URL (a PostgreSQL superuser) in the .env file.
  */

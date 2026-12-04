@@ -3,11 +3,11 @@
  * libs/common/src/services.ts). The gateway starts last.
  */
 export const SERVICE_APPS = [
-  'core',
   'tenant',
   'identity',
   'academic',
   'students',
+  'attendance',
   'evaluation',
   'files',
   'audit',

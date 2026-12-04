@@ -18,7 +18,10 @@ describe('Login', () => {
 
   it('health check works without login', async () => {
     const res = await request(app.getHttpServer()).get('/api/v1/health').expect(200);
-    expect(res.body).toEqual({ status: 'ok', database: 'ok' });
+    expect(res.body).toMatchObject({ status: 'ok', database: 'ok' });
+    // Every service answered, the Attendance service with its database too.
+    expect(Object.values(res.body.services)).toHaveLength(9);
+    expect(new Set(Object.values(res.body.services))).toEqual(new Set(['ok']));
   });
 
   it('super admin can log in and see who they are', async () => {

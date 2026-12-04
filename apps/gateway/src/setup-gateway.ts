@@ -7,6 +7,7 @@ import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { joinDocuments } from './docs';
 import { GatewayService } from './gateway.service';
+import { platformHealth } from './health';
 import { RouteTableService } from './route-table.service';
 
 export async function setupGateway(app: INestApplication) {
@@ -32,6 +33,14 @@ export async function setupGateway(app: INestApplication) {
   const publicUrl = process.env.API_PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 3000}`;
   SwaggerModule.setup('api/docs', app, () => joinDocuments(routes.documents, publicUrl), {
     swaggerOptions: { persistAuthorization: true },
+  });
+
+  // The whole backend's health: the gateway asks every service (health.ts).
+  app.use('/api/v1/health', (req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== 'GET' || (req.path !== '/' && req.path !== '')) return next();
+    platformHealth()
+      .then((health) => res.status(health.status === 'ok' ? 200 : 503).json(health))
+      .catch(next);
   });
 
   // Everything else goes to a service.

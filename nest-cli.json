@@ -2,8 +2,8 @@
   "$schema": "https://json.schemastore.org/nest-cli",
   "collection": "@nestjs/schematics",
   "monorepo": true,
-  "root": "apps/core",
-  "sourceRoot": "apps/core/src",
+  "root": "apps/gateway",
+  "sourceRoot": "apps/gateway/src",
   "compilerOptions": {
     "builder": "tsc",
     "deleteOutDir": false,
@@ -24,12 +24,6 @@
       "root": "libs/common",
       "entryFile": "index",
       "sourceRoot": "libs/common/src"
-    },
-    "core": {
-      "type": "application",
-      "root": "apps/core",
-      "entryFile": "main",
-      "sourceRoot": "apps/core/src"
     },
     "gateway": {
       "type": "application",
@@ -84,6 +78,12 @@
       "root": "apps/portal",
       "entryFile": "main",
       "sourceRoot": "apps/portal/src"
+    },
+    "attendance": {
+      "type": "application",
+      "root": "apps/attendance",
+      "entryFile": "main",
+      "sourceRoot": "apps/attendance/src"
     }
   }
 }

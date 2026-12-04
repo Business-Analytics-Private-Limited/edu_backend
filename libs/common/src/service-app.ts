@@ -13,6 +13,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { json, urlencoded } from 'express';
 import { requestContextMiddleware } from './context/request-context';
+import { RequestLoggerMiddleware } from './middleware/request-logger.middleware';
 import { PrismaExceptionFilter } from './filters/prisma-exception.filter';
 import type { ServiceName } from './services';
 
@@ -41,6 +42,9 @@ export async function createServiceApp(
   });
 
   app.use(requestContextMiddleware);
+  // One log line per request: GET /api/v1/students 200 12ms (silent when logger is false).
+  const requestLogger = new RequestLoggerMiddleware();
+  app.use(requestLogger.use.bind(requestLogger));
   options.beforeBodyParsers?.(app);
   app.use(json({ limit: options.bodyLimit ?? '1mb' }));
   app.use(urlencoded({ extended: true, limit: options.bodyLimit ?? '1mb' }));
