@@ -217,4 +217,20 @@ describe('RouteTableService', () => {
     expect(await routes.find('GET', '/api/v1/other')).toBeUndefined();
     expect(routes.fetcher).toHaveBeenCalledTimes(2);
   });
+
+  it('asks a service that started after the gateway again before showing the documentation', async () => {
+    const routes = new RouteTableService();
+    routes.services = ['students'];
+    routes.refreshEveryMs = 0;
+    routes.fetcher = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('not up yet'))
+      .mockResolvedValue({ paths: { '/api/v1/students': { get: {} } } });
+    await routes.refresh();
+    expect(routes.documents.size).toBe(0);
+    expect([...(await routes.currentDocuments()).keys()]).toEqual(['students']);
+    // Once every service answered, the documentation needs no new read.
+    await routes.currentDocuments();
+    expect(routes.fetcher).toHaveBeenCalledTimes(2);
+  });
 });

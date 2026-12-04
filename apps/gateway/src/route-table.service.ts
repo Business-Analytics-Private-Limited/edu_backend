@@ -48,6 +48,16 @@ export class RouteTableService {
     return undefined;
   }
 
+  /**
+   * Every service's document for /api/docs. A service that hadn't started when the gateway did
+   * is asked again first, so the documentation is never left empty after a start in any order.
+   */
+  async currentDocuments(): Promise<Map<ServiceName, OpenApiDocument>> {
+    const missing = this.loaded.size < this.services.length;
+    if (missing && Date.now() - this.lastRefresh >= this.refreshEveryMs) await this.refresh();
+    return this.documents;
+  }
+
   /** Reads every service's document again. Services that don't answer keep their old routes. */
   refresh(): Promise<void> {
     this.refreshing ??= this.load().finally(() => {

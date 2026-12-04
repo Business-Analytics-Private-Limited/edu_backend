@@ -1,0 +1,218 @@
+GET /api/v1/health|Health of the gateway and every service
+GET /api/v1/academic-years|List academic years
+POST /api/v1/academic-years|Create an academic year
+PATCH /api/v1/academic-years/{id}|Rename or change the dates of a year
+POST /api/v1/academic-years/{id}/activate|Make a year the current one
+DELETE /api/v1/academic-years/{id}|Delete an unused year
+GET /api/v1/academic-structure|The organization's structure (levels and classes)
+PUT /api/v1/academic-structure/level-names|Rename the levels (e.g. Year, Group, Stream)
+PUT /api/v1/academic-structure/school-classes|School: choose the classes taught
+PUT /api/v1/academic-structure/groups|Intermediate: choose the groups (MPC, BiPC …)
+POST /api/v1/academic-structure/streams|Intermediate: add a stream to a group
+PATCH /api/v1/academic-structure/streams/{group}/{code}|Intermediate: rename a stream
+DELETE /api/v1/academic-structure/streams/{group}/{code}|Intermediate: delete a stream
+POST /api/v1/academic-structure/courses|Degree / Engineering: add a course
+POST /api/v1/academic-structure/courses/{id}/specializations|Degree / Engineering: add a specialization
+PATCH /api/v1/academic-structure/programmes/{id}|Edit a course or specialization
+DELETE /api/v1/academic-structure/programmes/{id}|Delete a course or specialization
+PATCH /api/v1/classes/{id}|Edit a class or section
+DELETE /api/v1/classes/{id}|Delete a class or section
+GET /api/v1/branches/{id}/sections|List a branch's sections
+POST /api/v1/branches/{id}/sections|Add a section at a branch
+PUT /api/v1/branches/{id}/groups|Intermediate: the groups a branch runs
+GET /api/v1/subjects|List subjects
+POST /api/v1/subjects|Create a subject
+PATCH /api/v1/subjects/{id}|Edit a subject
+DELETE /api/v1/subjects/{id}|Delete a subject
+GET /api/v1/subjects/{id}/chapters|List a subject's chapters (syllabus)
+POST /api/v1/subjects/{id}/chapters|Add chapters to a subject
+PUT /api/v1/subjects/{id}/chapters/order|Reorder a subject's chapters
+PATCH /api/v1/chapters/{id}|Edit a chapter
+DELETE /api/v1/chapters/{id}|Delete a chapter
+GET /api/v1/classes/{id}/subjects|Subjects taught in a class or section
+PUT /api/v1/classes/{id}/subjects|Set the subjects of a class or section
+GET /api/v1/calendar|Calendar: weekly off days and holidays
+PUT /api/v1/calendar/weekly-off|Set the weekly off days
+POST /api/v1/holidays|Add a holiday
+DELETE /api/v1/holidays/{id}|Delete a holiday
+GET /api/v1/branches|List branches
+GET /api/v1/branches/{id}|Get a branch
+PATCH /api/v1/branches/{id}|Rename a branch
+POST /api/v1/super-admin/organizations/{id}/branches|Add a branch to an organization
+POST /api/v1/super-admin/organizations/{id}/branches/{branchId}/deactivate|Deactivate a branch
+POST /api/v1/super-admin/organizations/{id}/branches/{branchId}/activate|Activate a branch
+DELETE /api/v1/super-admin/organizations/{id}/branches/{branchId}|Delete an unused branch
+GET /api/v1/attendance/dashboard|Attendance dashboard for the user's role
+GET /api/v1/attendance/roster|Students of a section with their marks for a day
+POST /api/v1/attendance/markings|Mark a section's attendance
+POST /api/v1/attendance/markings/bulk|Mark several sections with one status
+GET /api/v1/attendance/history|Every version of a student's mark for a day
+GET /api/v1/attendance/daily-summary|A branch's attendance for a day, per section
+GET /api/v1/attendance/section-report|A section's attendance over a date range
+GET /api/v1/attendance/reports/{kind}|A report (daily, monthly register, percentages, class summary, staff, defaulters) as JSON, CSV, Excel or PDF
+GET /api/v1/students/{id}/attendance|A student's attendance over a date range
+PUT /api/v1/organization/attendance-settings|Time zone and correction window (older screen)
+POST /api/v1/attendance/device-api/punches|Biometric device (JSON): send punches
+GET /iclock/cdata|Biometric device (ZKTeco / eSSL iclock): handshake
+POST /iclock/cdata|Biometric device (iclock): upload attendance logs
+GET /iclock/getrequest|Biometric device (iclock): ask for commands
+POST /iclock/devicecmd|Biometric device (iclock): report a command's result
+GET /api/v1/attendance/devices|List biometric devices
+POST /api/v1/attendance/devices|Register a biometric device (its key is shown once)
+PATCH /api/v1/attendance/devices/{id}|Edit a device
+POST /api/v1/attendance/devices/{id}/new-key|Issue a new device key (the old one stops)
+DELETE /api/v1/attendance/devices/{id}|Delete a device
+GET /api/v1/attendance/device-users|List device user ids mapped to people
+POST /api/v1/attendance/device-users|Map a device user id to a student or staff member
+DELETE /api/v1/attendance/device-users/{id}|Remove a mapping
+GET /api/v1/attendance/punches|List punches (e.g. the unmapped ones)
+POST /api/v1/attendance/imports|Import attendance from a CSV (check first with dryRun)
+GET /api/v1/attendance/imports|List attendance imports (ATT-0001 …)
+GET /api/v1/attendance/imports/{id}|One attendance import with its excluded rows
+GET /api/v1/attendance/alerts|Low-attendance alerts
+POST /api/v1/attendance/alerts/run|Check attendance and raise alerts now
+GET /api/v1/attendance/settings|Attendance settings (organization or one branch)
+PUT /api/v1/attendance/settings|Change attendance settings (organization or one branch)
+GET /api/v1/attendance/periods|List a branch's periods
+POST /api/v1/attendance/periods|Add a period
+PATCH /api/v1/attendance/periods/{id}|Edit a period
+DELETE /api/v1/attendance/periods/{id}|Delete a period
+GET /api/v1/attendance/calendar|Working days of a branch over a date range
+PUT /api/v1/attendance/working-days|Make a day working or off at a branch
+DELETE /api/v1/attendance/working-days/{id}|Remove a working-day exception
+GET /api/v1/attendance/shifts|List a branch's shifts
+POST /api/v1/attendance/shifts|Add a shift
+PATCH /api/v1/attendance/shifts/{id}|Edit a shift
+DELETE /api/v1/attendance/shifts/{id}|Delete a shift
+GET /api/v1/attendance/staff/me|My own attendance (staff)
+POST /api/v1/attendance/staff/check-in|Check in (staff)
+POST /api/v1/attendance/staff/check-out|Check out (staff)
+GET /api/v1/attendance/staff|Staff register of a branch for a day
+POST /api/v1/attendance/staff/markings|Mark staff attendance
+GET /api/v1/attendance/leave-requests|List leave requests
+POST /api/v1/attendance/leave-requests|Request leave (staff, or for a student)
+POST /api/v1/attendance/leave-requests/{id}/approve|Approve a leave request
+POST /api/v1/attendance/leave-requests/{id}/reject|Reject a leave request
+POST /api/v1/attendance/leave-requests/{id}/cancel|Cancel your own leave request
+GET /api/v1/super-admin/attendance/overview|Attendance across every organization
+GET /api/v1/audit-logs|The organization's audit log
+GET /api/v1/super-admin/audit-logs|The platform audit log
+GET /api/v1/exam-types|List exam types
+POST /api/v1/exam-types|Create an exam type
+PATCH /api/v1/exam-types/{id}|Edit an exam type
+DELETE /api/v1/exam-types/{id}|Delete an exam type
+GET /api/v1/exams|List exams
+GET /api/v1/exams/subject-options|Subjects offered for a new exam
+POST /api/v1/exams|Create an exam
+GET /api/v1/exams/{id}|Get an exam with its subjects and sections
+PATCH /api/v1/exams/{id}|Edit an exam
+DELETE /api/v1/exams/{id}|Delete an exam
+POST /api/v1/exams/{id}/lock|Lock an exam (results go to the portal)
+POST /api/v1/exams/{id}/unlock|Unlock an exam
+GET /api/v1/exams/{id}/marks|Marks sheet of a section
+PUT /api/v1/exams/{id}/marks|Save marks of a section
+POST /api/v1/exams/{id}/marks/upload|Upload marks from a CSV (check first with dryRun)
+GET /api/v1/exams/{id}/results|Results with totals, grades and ranks
+GET /api/v1/exams/{id}/uploads|List an exam's marks uploads
+GET /api/v1/marks-uploads/{id}|One marks upload (MKS-0001 …) with its excluded rows
+GET /api/v1/grading-schemes|List grading schemes
+POST /api/v1/grading-schemes|Create a grading scheme
+PATCH /api/v1/grading-schemes/{id}|Edit a grading scheme
+DELETE /api/v1/grading-schemes/{id}|Delete a grading scheme
+GET /api/v1/report-card-settings|Report card settings
+PUT /api/v1/report-card-settings|Change report card settings
+GET /api/v1/report-card-settings/logo|The report card logo (image)
+PUT /api/v1/report-card-settings/logo|Upload the report card logo
+DELETE /api/v1/report-card-settings/logo|Remove the report card logo
+GET /api/v1/exams/{id}/report-cards|Report cards in one PDF (section or branch)
+GET /api/v1/exams/{id}/report-cards/{studentId}|One student's report card (PDF)
+GET /api/v1/exams/{id}/overview|Overview of an exam (toppers, weak subjects, grade spread)
+GET /api/v1/exam-overview|Overview of a year's exams
+POST /api/v1/auth/super-admin/login|Log in as the super admin
+POST /api/v1/auth/login|Log in (staff, parents, students)
+GET /api/v1/auth/me|Who is logged in, with permissions and modules
+POST /api/v1/auth/change-password|Change your password
+POST /api/v1/auth/logout|Log out (ends this session)
+POST /api/v1/auth/two-factor/setup|Start two-factor setup (super admin)
+GET /api/v1/auth/two-factor/pending|QR code and secret for the authenticator app
+POST /api/v1/auth/two-factor/enable|Turn two-factor login on
+POST /api/v1/auth/two-factor/disable|Turn two-factor login off
+GET /api/v1/super-admin/permissions|Every permission on the platform
+GET /api/v1/super-admin/predefined-roles|List predefined roles
+PUT /api/v1/super-admin/predefined-roles/{key}|Change a predefined role's permissions
+POST /api/v1/super-admin/predefined-roles/{key}/reset|Reset a predefined role to its defaults
+POST /api/v1/super-admin/predefined-roles|Create a predefined role
+DELETE /api/v1/super-admin/predefined-roles/{key}|Delete a predefined role you created
+GET /api/v1/permissions|Permissions the organization can use
+GET /api/v1/roles|List roles
+POST /api/v1/roles|Create a role
+GET /api/v1/roles/{id}|Get a role
+PATCH /api/v1/roles/{id}|Edit a role
+DELETE /api/v1/roles/{id}|Delete a role
+POST /api/v1/roles/{id}/reset|Reset a customized predefined role
+POST /api/v1/super-admin/organizations/{id}/admins/{userId}/reset-password|Reset an organization admin's password
+GET /api/v1/users|List users
+POST /api/v1/users|Create a user
+GET /api/v1/users/{id}|Get a user
+PATCH /api/v1/users/{id}|Rename a user
+POST /api/v1/users/{id}/deactivate|Deactivate a user
+POST /api/v1/users/{id}/activate|Activate a user
+POST /api/v1/users/{id}/reset-password|Reset a user's password (temporary password shown once)
+POST /api/v1/users/{id}/roles|Give a user a role (at a branch)
+DELETE /api/v1/users/{id}/roles/{assignmentId}|Take a role away from a user
+GET /api/v1/portal/me|Portal: who is logged in and their children
+GET /api/v1/portal/students/{id}|Portal: a child's details
+GET /api/v1/portal/students/{id}/attendance|Portal: a child's attendance
+POST /api/v1/portal/students/{id}/leave-requests|Portal: request leave for a child
+GET /api/v1/portal/students/{id}/exams|Portal: a child's locked exams
+GET /api/v1/portal/students/{id}/exams/{examId}|Portal: a child's result in an exam
+GET /api/v1/portal/students/{id}/exams/{examId}/report-card|Portal: a child's report card (PDF)
+GET /api/v1/document-types|List document types
+POST /api/v1/document-types|Create a document type
+PATCH /api/v1/document-types/{id}|Edit a document type
+DELETE /api/v1/document-types/{id}|Delete a document type
+GET /api/v1/students/{id}/documents|List a student's documents
+POST /api/v1/students/{id}/documents|Upload a student's document (PDF, JPEG or PNG)
+PATCH /api/v1/students/{id}/documents/{docId}|Verify or reject a document
+DELETE /api/v1/students/{id}/documents/{docId}|Delete a document
+GET /api/v1/students/{id}/documents/{docId}/file|Download a document
+GET /api/v1/portal/students/{id}/documents|Portal: a child's documents
+GET /api/v1/portal/students/{id}/documents/{docId}/file|Portal: download a child's document
+POST /api/v1/students/{id}/portal-access|Give a parent or the student a portal login
+DELETE /api/v1/students/{id}/portal-access/{userId}|Remove a portal login
+GET /api/v1/students|List and search students
+POST /api/v1/students|Admit a student
+POST /api/v1/students/import|Import students into a section (check first with dryRun)
+GET /api/v1/students/imports|List student imports (IMP-0001 …)
+GET /api/v1/students/imports/{id}|One student import with its excluded rows
+GET /api/v1/students/{id}|Get a student with guardians and placements
+PATCH /api/v1/students/{id}|Edit a student
+POST /api/v1/students/{id}/leave|Record that a student left (transferred, discontinued, completed)
+POST /api/v1/students/{id}/readmit|Readmit a student who left
+POST /api/v1/students/{id}/change-section|Move a student to another section
+POST /api/v1/students/{id}/change-branch|Move a student to another branch
+DELETE /api/v1/students/{id}|Delete a student entered by mistake
+GET /api/v1/guardians|Find guardians by phone
+POST /api/v1/students/{id}/guardians|Add a guardian to a student
+PATCH /api/v1/students/{id}/guardians/{guardianId}|Edit a student's guardian
+DELETE /api/v1/students/{id}/guardians/{guardianId}|Remove a guardian from a student
+POST /api/v1/students/{id}/enrolments|Place a student in a section
+PATCH /api/v1/students/{id}/enrolments/{enrolmentId}|Change a roll number
+GET /api/v1/promotions/preview|Preview a promotion to the next year
+POST /api/v1/promotions|Promote students to the next year
+GET /api/v1/promotions|List promotions
+POST /api/v1/promotions/{id}/undo|Undo a promotion
+PUT /api/v1/organization/admission-numbering|Set how admission numbers are made
+GET /api/v1/super-admin/dashboard|Super admin dashboard
+GET /api/v1/super-admin/modules|List modules
+GET /api/v1/super-admin/organizations|List organizations
+POST /api/v1/super-admin/organizations|Create an organization with its first admin and branches
+GET /api/v1/super-admin/organizations/{id}|Get an organization
+PATCH /api/v1/super-admin/organizations/{id}|Edit an organization
+POST /api/v1/super-admin/organizations/{id}/suspend|Suspend an organization
+POST /api/v1/super-admin/organizations/{id}/activate|Activate an organization
+PUT /api/v1/super-admin/organizations/{id}/modules/{moduleKey}|Switch a module on or off for an organization
+GET /api/v1/dashboard|Dashboard of the organization
+GET /api/v1/organization|Your organization's details
+GET /api/v1/organization/settings|Settings every screen needs (any staff user)
+PATCH /api/v1/organization|Change your organization's contact details

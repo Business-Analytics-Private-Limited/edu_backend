@@ -31,8 +31,10 @@ export async function setupGateway(app: INestApplication) {
   //   http://localhost:3000/api/docs        Swagger UI
   //   http://localhost:3000/api/docs-json   the same as JSON (import into Postman)
   const publicUrl = process.env.API_PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 3000}`;
+  // Built on every request (not once), so services started after the gateway still appear.
   SwaggerModule.setup('api/docs', app, () => joinDocuments(routes.documents, publicUrl), {
     swaggerOptions: { persistAuthorization: true },
+    patchDocumentOnRequest: async () => joinDocuments(await routes.currentDocuments(), publicUrl),
   });
 
   // The whole backend's health: the gateway asks every service (health.ts).
