@@ -1,0 +1,43 @@
+/**
+ * Settings of the gateway. Used by main.ts and by the end-to-end tests.
+ */
+import type { INestApplication } from '@nestjs/common';
+import { SwaggerModule } from '@nestjs/swagger';
+import type { NextFunction, Request, Response } from 'express';
+import helmet from 'helmet';
+import { joinDocuments } from './docs';
+import { GatewayService } from './gateway.service';
+import { RouteTableService } from './route-table.service';
+
+export async function setupGateway(app: INestApplication) {
+  // Security headers on every answer.
+  app.use(helmet());
+
+  // The web apps' servers forward the visitor's address; believed only from these addresses.
+  (app.getHttpAdapter().getInstance() as { set(name: string, value: unknown): void }).set(
+    'trust proxy',
+    process.env.TRUST_PROXY ?? 'loopback',
+  );
+
+  // Browsers may call the API only from our frontends (CORS_ORIGINS in .env).
+  const origins = (process.env.CORS_ORIGINS ?? '').split(',').filter(Boolean);
+  app.enableCors({ origin: origins });
+
+  const routes = app.get(RouteTableService);
+  await routes.refresh();
+
+  // The whole API's documentation, joined from every service:
+  //   http://localhost:3000/api/docs        Swagger UI
+  //   http://localhost:3000/api/docs-json   the same as JSON (import into Postman)
+  const publicUrl = process.env.API_PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 3000}`;
+  SwaggerModule.setup('api/docs', app, () => joinDocuments(routes.documents, publicUrl), {
+    swaggerOptions: { persistAuthorization: true },
+  });
+
+  // Everything else goes to a service.
+  const gateway = app.get(GatewayService);
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.path.startsWith('/api/docs')) return next();
+    gateway.handle(req, res).catch(next);
+  });
+}

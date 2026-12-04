@@ -1,17 +1,17 @@
 {
   "name": "eduplatform-backend",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "EduPlatform backend: one NestJS app with PostgreSQL (Prisma) and JWT login",
+  "description": "EduPlatform backend: NestJS microservices behind an API gateway, PostgreSQL (Prisma), JWT login",
   "engines": {
     "node": ">=22.12"
   },
   "scripts": {
-    "dev": "npm run db:migrate && nest start --watch",
-    "start:dev": "nest start --watch",
+    "dev": "npm run db:migrate && node scripts/dev-local.mjs",
+    "start:dev": "node scripts/dev-local.mjs",
     "build": "nest build",
-    "start": "node dist/main",
-    "lint": "eslint \"{src,test,prisma,scripts}/**/*.{ts,mjs}\"",
+    "start": "node scripts/start.mjs",
+    "lint": "eslint \"{apps,libs,test,prisma,scripts}/**/*.{ts,mjs}\"",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
