@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Built:** daily and period-wise marking, bulk marking, corrections and lock, history; settings per organization and branch, periods, working-day exceptions, shifts; staff check-in / check-out and staff register; leave (staff, parents, students) with approval; CSV import with a check step; biometric devices (JSON API and ZKTeco / eSSL iclock); low-attendance alerts; reports with CSV / Excel / PDF; dashboards per role and a super admin overview |
-| Code | `src/modules/attendance/` |
+| Code | `apps/attendance/src/modules/attendance/` (Attendance service, its own database) |
 | Tables | `attendance_records`, `attendance_settings`, `attendance_periods`, `attendance_working_days`, `attendance_shifts`, `attendance_staff_records`, `attendance_leave_requests`, `attendance_import_runs`, `attendance_devices`, `attendance_device_users`, `attendance_punches`, `attendance_alerts`; `organizations.time_zone` |
 | Decisions | ADR-0021, **ADR-0039** (and ADR-0018 places, ADR-0019 calendar, ADR-0030 branches) |
 | Switched on by | the super admin, per organization (module key `attendance`, needs `academic` and `students`) |

@@ -2,12 +2,12 @@
 
 Each phase ends with something that runs and is tested. No phase starts until the previous one's exit check passes.
 
-## Where we are (2026-12-03)
+## Where we are (2026-12-04)
 
 | Phase | Status |
 |---|---|
 | 0. Design | Done |
-| 1. Foundation | Done, simplified (ADR-0015, ADR-0016): one NestJS app, Prisma, JWT login, local PostgreSQL, npm; no Docker / Redis / Keycloak yet |
+| 1. Foundation | Done, simplified (ADR-0015, ADR-0016): NestJS, Prisma, JWT login, local PostgreSQL, npm. **Since ADR-0040:** a gateway and nine services, each with its own database, events through an outbox, Docker Compose as an option, health per service |
 | 2. Platform core | **Done.** Super admin console and web app; organizations (with a type and code) and their branches; modules; users with several roles at places (organization / branch); predefined roles managed by the super admin, customizable per organization; audit log, add-only, with logins and document downloads; login security: lockout, sessions, forced password change, two-step login for super admins (ADR-0017, ADR-0018, ADR-0027 to ADR-0029) |
 | 3. Academic | **Done.** Academic years for the organization; one structure engine shaped by the organization's type (School / Intermediate / Degree / Engineering), sections per branch, groups per branch, courses with or without specializations, progression; subjects (inherited down the tree), calendar (ADR-0030, ADR-0032, ADR-0033) |
 | 4. Students | **Done.** Admission (with lateral entry), profile with optional and sensitive details, guardians (shared by siblings), documents, placements as periods with a timeline, change section / branch, outgoing students and re-admission, promotion of a branch, a section or chosen students (with undo), CSV import into a chosen section with import records, automatic or typed admission numbers, top rankers (ADR-0020, ADR-0023, ADR-0030, ADR-0031, ADR-0034) |
@@ -23,9 +23,9 @@ Each phase ends with something that runs and is tested. No phase starts until th
 2. **Period-wise attendance** (Phase 5, part 2). Done (ADR-0039).
 3. **Biometric attendance** (Phase 5, part 3). Done for the JSON API and ZKTeco / eSSL iclock devices (ADR-0039); other models when the first institutions name them.
 4. **Importer and pilot** (Phase 7).
-5. **Architecture migration** ([ADR-0024](adr/0024-microservices-and-tenant-sharding.md), accepted): M0 Docker, gateway and logging → M1 tenant sharding (with a load test) → M2 Tenant and Identity services. Then Files, events and Audit, Attendance, Students and Academic, and Portal become services one by one.
+5. **Architecture migration** ([ADR-0024](adr/0024-microservices-and-tenant-sharding.md)). The owner asked for it before the importer and pilot. **Services done** ([ADR-0040](adr/0040-services-now-sharding-next.md), 2026-12-04): gateway, Tenant, Identity, Academic, Students, Attendance, Evaluation, Files, Audit and Portal, each with its own database, the API unchanged. **Next:** tenant sharding (with a load test), then the importer and pilot.
 
-Until M0 starts, ADR-0015 and ADR-0012 still describe how the backend is built.
+ADR-0040 describes how the backend is built today; inside each service ADR-0015's patterns still apply.
 
 The original plan per phase is below; where it names Docker, Redis, Keycloak or outbox, see ADR-0015.
 

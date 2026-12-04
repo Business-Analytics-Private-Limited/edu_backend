@@ -19,7 +19,7 @@ This repository is the **backend API**. The web app and the super admin console 
 | **Portal** (module) | Parents and students | Logins given by staff from a student's page; a parent's login covers all their children; they see details and attendance, and nothing of the staff side. |
 | **Academic** (module) | Organizations with the Academic module | Academic years for the whole organization; a structure shaped by the organization's type (School: Class → Section; Intermediate: Junior / Senior / Long Term → Group → Stream → Section; Degree / Engineering: Course → Specialization → Year → Section); sections per branch; subjects (attached to a class, inherited below); calendar with weekly off days and holidays. |
 
-Coming next, in this order: password reset, period-wise attendance, biometric attendance, then the importer and a pilot; after that the move to microservices (ADR-0024, ADR-0038). See `docs/06-roadmap.md`. Module by module: [docs/modules/README.md](docs/modules/README.md).
+The backend is a **gateway and nine services**, each with its own database (ADR-0040). The API is the same as before the split: the frontend calls only the gateway. Next: organizations spread over several databases (tenant sharding, ADR-0024), then the importer and a pilot. See `docs/06-roadmap.md`. Module by module: [docs/modules/README.md](docs/modules/README.md).
 
 ## Getting started
 
@@ -27,16 +27,34 @@ Prerequisites: Node.js 22+ (24 recommended), PostgreSQL 18 installed locally. np
 
 ```sh
 copy .env.example .env  # then put your Postgres password in DATABASE_ADMIN_URL
-npm install
-npm run db:setup        # creates the database and its two roles (once)
-npm run db:migrate      # creates the tables
+npm install             # also builds every service's database client
+npm run db:setup        # creates the two roles and one database per service (once)
+npm run db:migrate      # creates the tables in every service's database
 npm run db:seed         # adds the module list and the first super admin (from .env)
-npm run dev             # starts the API on http://localhost:3000, restarts on save
+npm run dev             # starts every service and the gateway, restarts on save
 ```
 
-- API documentation (try every endpoint): **http://localhost:3000/api/docs**
+Or, with Docker: `docker compose up --build` (PostgreSQL, migrations and seeds, every service and the gateway).
+
+- API documentation (every service's endpoints, joined): **http://localhost:3000/api/docs**
 - Postman: *Import → Link →* `http://localhost:3000/api/docs-json`
 - First login: `POST /api/v1/auth/super-admin/login` with `SEED_SUPER_ADMIN_EMAIL` / `SEED_SUPER_ADMIN_PASSWORD` from `.env`.
+- Is everything up? `GET http://localhost:3000/api/v1/health` lists every service.
+
+## The services
+
+| Service | Port | Its own database | What it keeps |
+|---|---|---|---|
+| `gateway` | 3000 | none | the only public address: routes requests, checks the login once, joins the API docs |
+| `tenant` | 3101 | `eduplatform_tenant` | organizations, their settings and modules |
+| `identity` | 3102 | `eduplatform_identity` | login, sessions, super admins, staff users, roles and permissions, portal logins, password reset |
+| `academic` | 3103 | `eduplatform_academic` | branches, groups, academic years, structure, subjects, chapters, holidays |
+| `students` | 3104 | `eduplatform_students` | students, guardians, placements, imports, promotion, documents, portal access |
+| `attendance` | 3105 | `eduplatform_attendance` | registers, staff, leave, imports, biometric devices, alerts, reports |
+| `evaluation` | 3106 | `eduplatform_evaluation` | exams, marks, grading, report cards |
+| `files` | 3107 | `eduplatform_files` | uploaded files |
+| `audit` | 3108 | `eduplatform_audit` | the audit log |
+| `portal` | 3109 | none | what parents and students see, read from the other services |
 
 ## How a request flows
 
@@ -44,47 +62,49 @@ npm run dev             # starts the API on http://localhost:3000, restarts on s
 Browser / frontend
    │  GET /api/v1/branches   (header: Authorization: Bearer <token>)
    ▼
-RequestLoggerMiddleware      logs the request                        src/common/middleware
-ThrottlerGuard               too many requests? → 429
-JwtAuthGuard + JwtStrategy   valid token? who is it? → 401           src/common/guards, src/modules/auth
-AccessGuard                  allowed by the endpoint's decorator? → 403
+GATEWAY (apps/gateway)
+  route-table.service.ts     which service answers GET /api/v1/branches? (from each service's Swagger)
+  caller-context.service.ts  who is calling? asks Identity once, signs the answer into x-edu-context
+  proxy.ts                   sends the request on, with a request id
    ▼
-Controller                   reads the request, calls the service    src/modules/organization/organization.controller.ts
-Service                      the logic; talks to the database        src/modules/organization/organization.service.ts
-PrismaService                runs the query for this organization    src/prisma/prisma.service.ts
+ACADEMIC SERVICE (apps/academic)
+  ThrottlerGuard             too many requests? → 429
+  CallerGuard                the gateway's x-edu-context → who is calling, else 401   libs/common/src/guards
+  AccessGuard                allowed by the endpoint's decorator? → 403
+  Controller → Service       the logic                       apps/academic/src/modules/branches/
+  PrismaService              runs the query for this organization (forOrganization)
    ▼
-PostgreSQL                   row security: only this organization's rows
+PostgreSQL (eduplatform_academic)   row security: only this organization's rows
 ```
+
+A service that needs another service's data calls it with a client from `libs/common/src/clients` (e.g. `StudentsClient`), for the same person. Changes other services must hear about go through the outbox as events (`libs/common/src/events`).
 
 ## Folders
 
 ```
-src/
-  main.ts                    starts the server
-  app.module.ts              lists all modules and the guards
-  setup-app.ts               /api/v1 prefix, security headers, CORS, validation, Swagger
-  common/
-    decorators/              @Public, @LoggedIn, @SuperAdminOnly, @OrganizationUser, @RequirePermission,
-                             @CurrentUser, @OrganizationId
-    guards/                  jwt-auth.guard.ts (logged in?), access.guard.ts (allowed?)
-    middleware/              request logging
-    filters/                 database errors → 404 / 409
-    pagination.ts            ?page=&pageSize=
-  prisma/                    the database connection (+ forOrganization / forAllOrganizations)
-  modules/
-    auth/                    login, me, change password
-    super-admin/             dashboard, organizations, modules
-    organization/            the tenant's dashboard, organization, branches
-    users/                   the tenant's staff users
-    roles/                   roles, and permissions.ts (the list of every permission)
-    audit/                   the audit log
-    health/                  GET /health
-prisma/
-  schema.prisma              every table, with comments
-  migrations/                how the database got to its current shape
-  seed.ts                    module list + first super admin
-test/                        end-to-end tests (real app, temporary database)
-scripts/db-setup.mjs         creates roles and the database on your PostgreSQL
+apps/
+  gateway/                   the public address (no database)
+  <service>/
+    src/main.ts              starts the service on its port
+    src/app.module.ts        what the service is made of
+    src/modules/<feature>/   controller, service, dto/, module (the NestJS pattern)
+    src/prisma/              the service's database connection
+    prisma/schema.prisma     the service's tables, with comments
+    prisma/migrations/       how its database got to its current shape
+libs/common/src/             shared by every service
+  decorators/                @Public, @LoggedIn, @SuperAdminOnly, @OrganizationUser, @PortalUser,
+                             @RequirePermission, @InternalOnly, @CurrentUser, @OrganizationId
+  guards/                    caller.guard.ts (who?), access.guard.ts (allowed?)
+  clients/                   calls to other services (TenantClient, StudentsClient, …)
+  events/                    outbox, relay, who listens to what (subscriptions.ts)
+  audit/                     AuditService.log (sent to the Audit service)
+  health/                    GET /api/v1/health of each service
+  permissions.ts             the list of every permission
+  scope.ts                   can() and reachOf(): permissions at a place
+  services.ts                the list of services and their ports
+test/                        end-to-end tests: every service + the gateway, temporary databases
+scripts/                     database setup, migrations, start scripts, split-database.mjs
+infra/database/              roles and the row-security footer of every first migration
 docs/                        product design and decisions
 ```
 
@@ -94,15 +114,17 @@ Each feature folder has the same four kinds of files: `*.controller.ts` (routes)
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Applies new migrations, then runs the API and restarts it on every save |
+| `npm run dev` | Applies new migrations, then runs every service and the gateway, restarting on save |
 | `npm run test` | Unit tests (no database) |
-| `npm run test:e2e` | End-to-end tests on a temporary database (deleted afterwards) |
+| `npm run test:cov` | Unit tests with coverage (at least 80 %, as in CI) |
+| `npm run test:e2e` | End-to-end tests on temporary databases (deleted afterwards) |
 | `npm run lint` / `npm run typecheck` / `npm run format` | Code checks and formatting |
-| `npm run db:migration -- <name>` | Creates a migration after you edit `prisma/schema.prisma` |
-| `npm run db:migrate` | Applies migrations |
+| `npm run db:migration -- <service> <name>` | Creates a migration after you edit `apps/<service>/prisma/schema.prisma` |
+| `npm run db:migrate` | Applies every service's migrations |
 | `npm run db:seed` | Adds the module list and the first super admin |
-| `npm run db:studio` | Opens Prisma Studio, a browser view of the database |
-| `npm run db:reset` | Deletes and recreates the development database (all data lost) |
+| `npm run db:studio -- <service>` | Opens Prisma Studio on one service's database |
+| `npm run db:reset` | Deletes and recreates the development databases (all data lost) |
+| `node scripts/split-database.mjs` | Upgrades an installation from the old single database (ADR-0040) |
 
 ## Documents
 
@@ -114,4 +136,4 @@ Each feature folder has the same four kinds of files: `*.controller.ts` (routes)
 | [docs/modules/README.md](docs/modules/README.md) | Every module: what is built, its endpoints and rules |
 | [docs/04-roles-and-permissions.md](docs/04-roles-and-permissions.md) | Roles, places and permissions |
 | [docs/06-roadmap.md](docs/06-roadmap.md) | Build phases |
-| [docs/adr/](docs/adr/) | Decisions; ADR-0015 describes today's structure, ADR-0017 / 0018 the roles |
+| [docs/adr/](docs/adr/) | Decisions; ADR-0040 describes today's structure, ADR-0017 / 0018 the roles |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Built**: part 1 (ADR-0035) and part 2 (ADR-0037): syllabus, grades, report cards, overviews, portal results |
-| Code | `src/modules/evaluation/` |
+| Code | `apps/evaluation/src/modules/evaluation/` (Evaluation service) |
 | Tables | `exam_types`, `exams`, `exam_subjects`, `exam_marks`, `marks_uploads`, `grading_schemes`, `grading_bands`, `report_card_settings` (and `chapters` in Academic) |
 | Decisions | [ADR-0035](../adr/0035-evaluation-exams-and-marks.md), [ADR-0037](../adr/0037-evaluation-syllabus-grades-report-cards.md) |
 | Switched on by | the super admin, per organization (module key `evaluation`, needs `academic` and `students`) |

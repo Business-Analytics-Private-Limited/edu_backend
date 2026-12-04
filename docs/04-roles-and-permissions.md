@@ -75,7 +75,7 @@ Every organization has these roles. Each is given to a user **at a place** (the 
 
 > **New predefined roles:** the super admin can also create a new predefined role (*Predefined roles → New predefined role*); every organization gets it. Only roles the super admin created can be deleted again.
 
-The starting permissions are in `src/modules/roles/predefined-roles.ts`; after that, the database (`role_templates`) is the source of truth.
+The starting permissions are in `apps/identity/src/modules/roles/predefined-roles.ts`; after that, the database (`role_templates`) is the source of truth.
 
 **Parent and Student** are not given from the Users page. Their logins will be created from a student's record (Students module), linked to that student, so a parent sees only their own children and a student only themselves. Until then the API refuses to assign them.
 
@@ -83,7 +83,7 @@ The starting permissions are in `src/modules/roles/predefined-roles.ts`; after t
 
 A user has **one or more roles** (`user_roles`). They may do everything any of their roles allows. Example: a principal who also teaches has *Principal* and *Senior faculty*.
 
-Permissions are shown as a grid: one row per resource, a checkbox per action (**View, Create, Edit, Delete**, plus special actions such as Mark, Correct, Import, Export, Promote, Transfer). The full list is in `src/modules/roles/permissions.ts`.
+Permissions are shown as a grid: one row per resource, a checkbox per action (**View, Create, Edit, Delete**, plus special actions such as Mark, Correct, Import, Export, Promote, Transfer). The full list is in `libs/common/src/permissions.ts`.
 
 ## 4.7 Rules
 

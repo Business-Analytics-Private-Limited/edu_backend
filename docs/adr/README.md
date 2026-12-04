@@ -2,7 +2,7 @@
 
 Each file records one significant decision: the context, the decision, and its consequences. Accepted ADRs are not edited. To change a decision, write a new ADR that supersedes the old one and mark the old one `Superseded by ADR-XXXX` in this table.
 
-**Start with [ADR-0015](0015-simplified-backend.md)**: it describes how the backend is built today. [ADR-0024](0024-microservices-and-tenant-sharding.md) (accepted) describes where it is going: microservices, with organizations spread over several databases. [ADR-0038](0038-finish-v1-before-the-microservices-migration.md) says when: after v1 is finished and piloted.
+**Start with [ADR-0040](0040-services-now-sharding-next.md)**: it describes how the backend is built today: a gateway and nine services, each with its own database. Inside each service, [ADR-0015](0015-simplified-backend.md)'s simple NestJS patterns still apply. [ADR-0024](0024-microservices-and-tenant-sharding.md) describes the rest of the way: organizations spread over several databases (next).
 
 | ADR | Title | Status |
 |---|---|---|
@@ -11,16 +11,16 @@ Each file records one significant decision: the context, the decision, and its c
 | [0003](0003-identity-keycloak.md) | Keycloak for authentication; authorization in our own access module | Superseded by ADR-0015 |
 | [0004](0004-monorepo-stack.md) | pnpm + Turborepo monorepo with NestJS and Next.js | Superseded by ADR-0015 (NestJS, Next.js kept) and ADR-0016 (npm) |
 | [0005](0005-data-conventions.md) | IDs, time, money, soft delete and audit conventions | Accepted |
-| [0006](0006-events-outbox.md) | Domain events through a transactional outbox | Superseded by ADR-0015 (deferred until needed) |
+| [0006](0006-events-outbox.md) | Domain events through a transactional outbox | Superseded by ADR-0015; outbox brought back by ADR-0040 |
 | [0007](0007-greenfield-no-legacy-schema.md) | Greenfield build; legacy data enters only through the importer | Accepted |
 | [0008](0008-repository-layout.md) | Separate backend and frontend folders in one workspace; Node.js 24 | Superseded by ADR-0013 (Node.js 24 still applies) |
 | [0009](0009-database-roles.md) | Database roles and cross-tenant access paths | Superseded by ADR-0015 |
 | [0010](0010-api-documentation.md) | API documentation: OpenAPI, Swagger UI, generated Postman collections | Superseded by ADR-0015 (Swagger from the code) |
 | [0011](0011-microservice-ready-services.md) | Microservice-ready backend: one package per service | Superseded by ADR-0015 |
-| [0012](0012-local-development-without-docker.md) | Local development without Docker for now; PostgreSQL 18 | Accepted |
+| [0012](0012-local-development-without-docker.md) | Local development without Docker for now; PostgreSQL 18 | Superseded by ADR-0040 (Docker Compose is one way to run it; `npm run dev` still works without) |
 | [0013](0013-separate-frontend-and-backend-repositories.md) | Separate repositories for backend and frontend | Accepted |
 | [0014](0014-local-keycloak-and-in-memory-cache.md) | Keycloak installed locally; in-memory cache | Superseded by ADR-0015 |
-| [0015](0015-simplified-backend.md) | A simple, conventional backend | Accepted (package manager: see ADR-0016) |
+| [0015](0015-simplified-backend.md) | A simple, conventional backend | One app superseded by ADR-0040; its patterns apply inside each service (package manager: see ADR-0016) |
 | [0016](0016-npm-instead-of-pnpm.md) | npm instead of pnpm, in both repositories | Accepted |
 | [0017](0017-predefined-roles-and-multiple-roles.md) | Predefined roles managed by the super admin, several roles per user | Accepted (organizations may now change predefined roles' permissions: ADR-0029) |
 | [0018](0018-roles-at-places.md) | Roles apply at a place: organization, institution or campus | Superseded by ADR-0030 (organization or branch) |
@@ -29,7 +29,7 @@ Each file records one significant decision: the context, the decision, and its c
 | [0021](0021-attendance.md) | Attendance: daily records per section, versions instead of overwrites, a correction window | Accepted |
 | [0022](0022-portal.md) | Parent and student portal: logins linked to records, no roles | Accepted |
 | [0023](0023-files-and-documents.md) | Files on the server's disk behind the API; student documents with types and review | Accepted |
-| [0024](0024-microservices-and-tenant-sharding.md) | Move to microservices, with tenants spread over several databases | Accepted; starts after the v1 pilot (ADR-0038). Supersedes ADR-0012 and ADR-0015 when M0 starts |
+| [0024](0024-microservices-and-tenant-sharding.md) | Move to microservices, with tenants spread over several databases | Accepted; services done by ADR-0040, tenant sharding next |
 | [0025](0025-institutions-by-super-admin-without-types.md) | Institutions are added by the super admin, and have no type | Superseded by ADR-0030 (branches; organizations have a type) |
 | [0026](0026-deactivate-campuses-and-institutions.md) | Campuses and institutions are deactivated, not deleted | Accepted, now for branches (ADR-0030) |
 | [0027](0027-mandatory-add-only-audit-log.md) | The audit log is mandatory and add-only, and covers logins and document access | Accepted |
@@ -43,8 +43,9 @@ Each file records one significant decision: the context, the decision, and its c
 | [0035](0035-evaluation-exams-and-marks.md) | Evaluation, part 1: exam types, exams with subjects, marks entry and CSV upload | Accepted |
 | [0036](0036-admin-issued-password-reset.md) | Admin-issued password reset with a generated temporary password | Accepted |
 | [0037](0037-evaluation-syllabus-grades-report-cards.md) | Evaluation, part 2: syllabus chapters, grading schemes, report cards, overviews, results in the portal | Accepted |
-| [0038](0038-finish-v1-before-the-microservices-migration.md) | Finish v1 in today's backend (password reset, period-wise and biometric attendance, pilot) before the microservices migration | Accepted |
+| [0038](0038-finish-v1-before-the-microservices-migration.md) | Finish v1 in today's backend (password reset, period-wise and biometric attendance, pilot) before the microservices migration | Order changed by ADR-0040 (services first, at the owner's request) |
 | [0039](0039-independent-attendance-module.md) | Attendance as an independent module: settings per branch, periods, staff, leave, import, devices, alerts, reports, dashboards | Accepted; extends ADR-0021 |
+| [0040](0040-services-now-sharding-next.md) | Split the backend into a gateway and nine services, each with its own database; tenant sharding next | Accepted; carries out ADR-0024 except sharding |
 
 Template for new ADRs:
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Built:** storage for uploaded files (used by student documents) |
-| Code | `src/modules/files/files.service.ts` |
+| Code | `apps/files/src/files/` (Files service) |
 | Table | `stored_files` |
 | Decisions | ADR-0023 |
 
