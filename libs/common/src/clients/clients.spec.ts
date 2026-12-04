@@ -352,13 +352,11 @@ describe('EvaluationClient', () => {
   ]);
 
   it('reads a report card PDF and its file name', async () => {
-    const raw = jest
-      .fn()
-      .mockResolvedValue(
-        new Response('PDF', {
-          headers: { 'x-file-name': encodeURIComponent('Ravi – Term 1.pdf') },
-        }),
-      );
+    const raw = jest.fn().mockResolvedValue(
+      new Response('PDF', {
+        headers: { 'x-file-name': encodeURIComponent('Ravi – Term 1.pdf') },
+      }),
+    );
     const client = { raw } as unknown as ServiceClient;
     const card = await new EvaluationClient(client).portalReportCard(ORG, 's1', 'e1');
     expect(card.fileName).toBe('Ravi – Term 1.pdf');
