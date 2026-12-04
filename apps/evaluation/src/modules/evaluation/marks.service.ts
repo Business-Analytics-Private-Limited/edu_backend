@@ -28,7 +28,7 @@ import { AcademicClient } from '@app/common/clients/academic.client';
 import { IdentityClient } from '@app/common/clients/identity.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { MarkStatus, Prisma } from '@prisma/client';
+import { MarkStatus, Prisma } from '@eduplatform/prisma-evaluation';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, canSomewhere } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';

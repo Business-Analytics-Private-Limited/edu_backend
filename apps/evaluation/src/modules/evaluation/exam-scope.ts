@@ -21,7 +21,7 @@
  *   - a subject of the exam that no section of the exam has attached (an extra subject) is for
  *     every section.
  */
-import type { Exam } from '@prisma/client';
+import type { Exam } from '@eduplatform/prisma-evaluation';
 import type { StudentsClient } from '@app/common/clients/students.client';
 import type { ClassTree } from '@app/common/academic/class-tree';
 

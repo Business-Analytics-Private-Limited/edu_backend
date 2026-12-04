@@ -17,10 +17,6 @@ const ALLOWED: Record<string, string> = {
     'part of marking, bulk marking, imports, leave approval and punches, which log',
   'attendance/records.ts :: saveStaffMark':
     'part of check-in / out, staff marking, leave approval and punches, which log',
-  'evaluation/exams.service.ts :: replaceSubjects': 'part of update exam, which logs',
-  'evaluation/marks.service.ts :: writeMarks': 'part of save and upload marks, which log',
-  'evaluation/grading-schemes.service.ts :: clearDefault':
-    'part of create / update grading scheme, which log',
 };
 
-describeAuditCoverage(__dirname, ALLOWED, 40);
+describeAuditCoverage(__dirname, ALLOWED, 25);

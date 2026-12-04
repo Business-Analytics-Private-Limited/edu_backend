@@ -19,7 +19,7 @@ import type { CurrentUser } from '@app/common/current-user';
 import { AttendanceReader } from '../attendance/attendance-reader.service';
 import { LeaveService } from '../attendance/leave.service';
 import { PortalLeaveDto } from '../attendance/dto/leave.dto';
-import { ReportCardsService } from '../evaluation/report-cards.service';
+import { EvaluationClient } from '@app/common/clients/evaluation.client';
 import { PortalRangeQuery } from './dto/portal.dto';
 
 type PortalStudent = {
@@ -30,7 +30,7 @@ type PortalStudent = {
 @Injectable()
 export class PortalService {
   constructor(
-    private readonly reportCards: ReportCardsService,
+    private readonly evaluation: EvaluationClient,
     private readonly attendanceReader: AttendanceReader,
     private readonly leave: LeaveService,
     private readonly tenant: TenantClient,
@@ -78,17 +78,17 @@ export class PortalService {
 
   exams(actor: CurrentUser, studentId: string) {
     this.checkResults(actor, studentId);
-    return this.reportCards.portalExams(actor.organizationId!, studentId);
+    return this.evaluation.portalExams(actor.organizationId!, studentId);
   }
 
   examResult(actor: CurrentUser, studentId: string, examId: string) {
     this.checkResults(actor, studentId);
-    return this.reportCards.portalResult(actor.organizationId!, examId, studentId);
+    return this.evaluation.portalResult(actor.organizationId!, studentId, examId);
   }
 
   reportCard(actor: CurrentUser, studentId: string, examId: string) {
     this.checkResults(actor, studentId);
-    return this.reportCards.forPortal(actor.organizationId!, examId, studentId);
+    return this.evaluation.portalReportCard(actor.organizationId!, studentId, examId);
   }
 
   private checkResults(actor: CurrentUser, studentId: string) {

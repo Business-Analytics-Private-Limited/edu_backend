@@ -72,6 +72,12 @@
       "root": "apps/students",
       "entryFile": "main",
       "sourceRoot": "apps/students/src"
+    },
+    "evaluation": {
+      "type": "application",
+      "root": "apps/evaluation",
+      "entryFile": "main",
+      "sourceRoot": "apps/evaluation/src"
     }
   }
 }

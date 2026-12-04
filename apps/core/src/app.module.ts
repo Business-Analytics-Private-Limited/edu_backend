@@ -21,7 +21,6 @@ import { EventsModule } from '@app/common/events/events.module';
 import { RequestLoggerMiddleware } from '@app/common/middleware/request-logger.middleware';
 import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AuditModule } from '@app/common/audit/audit.module';
-import { EvaluationModule } from './modules/evaluation/evaluation.module';
 import { HealthModule } from './modules/health/health.module';
 import { PortalModule } from './modules/portal/portal.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -44,7 +43,6 @@ import { PrismaService } from './prisma/prisma.service';
     // Features
     HealthModule,
     AttendanceModule,
-    EvaluationModule,
     PortalModule,
   ],
   providers: [

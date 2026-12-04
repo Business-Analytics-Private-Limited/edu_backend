@@ -12,6 +12,7 @@ import { createApp as createGateway } from '../apps/gateway/src/app';
 import { createApp as createAcademic } from '../apps/academic/src/app';
 import { createApp as createAudit } from '../apps/audit/src/app';
 import { createApp as createCore } from '../apps/core/src/app';
+import { createApp as createEvaluation } from '../apps/evaluation/src/app';
 import { createApp as createFiles } from '../apps/files/src/app';
 import { createApp as createIdentity } from '../apps/identity/src/app';
 import { createApp as createStudents } from '../apps/students/src/app';
@@ -25,6 +26,7 @@ const factories: Record<string, AppFactory> = {
   identity: createIdentity,
   academic: createAcademic,
   students: createStudents,
+  evaluation: createEvaluation,
   files: createFiles,
   audit: createAudit,
 };
