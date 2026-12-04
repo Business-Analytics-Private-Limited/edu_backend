@@ -21,7 +21,7 @@ import { SuperAdminOnly } from '@app/common/decorators/access.decorators';
 import { CurrentUser } from '@app/common/decorators/current-user.decorator';
 import { open, seal } from '@app/common/secret-box';
 import { PrismaService } from '../../prisma/prisma.service';
-import { AuditService } from '../audit/audit.service';
+import { AuditService } from '@app/common/audit/audit.service';
 
 const CODE = /^\d{6}$/;
 const CODE_MESSAGE = 'code must be the 6 digits from the authenticator app';

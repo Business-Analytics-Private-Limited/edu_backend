@@ -19,7 +19,7 @@ import type { AttendanceLeaveRequest, Prisma } from '@prisma/client';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { AuditService } from '../audit/audit.service';
+import { AuditService } from '@app/common/audit/audit.service';
 import { assertBranchInUse } from '../organization/places-in-use';
 import { StudentLookupService } from '../students/student-lookup.service';
 import { StaffLookupService } from '../users/staff-lookup.service';

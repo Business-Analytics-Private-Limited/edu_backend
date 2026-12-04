@@ -19,7 +19,7 @@ import {
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan } from '@app/common/scope';
 import { PrismaService } from '../../prisma/prisma.service';
-import { AuditService } from '../audit/audit.service';
+import { AuditService } from '@app/common/audit/audit.service';
 import { EnrolmentDto, UpdateEnrolmentDto } from './dto/student.dto';
 import { assertRollFree, checkPlacement, findVisibleStudent, placeOf } from './placement';
 

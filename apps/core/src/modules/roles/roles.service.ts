@@ -28,7 +28,7 @@ import {
 import type { CurrentUser } from '@app/common/current-user';
 import { canEverywhere, missingAt } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { AuditService } from '../audit/audit.service';
+import { AuditService } from '@app/common/audit/audit.service';
 import { CreateRoleDto, UpdateRoleDto } from './dto/role.dto';
 import { isKnownPermission, RESOURCES } from '@app/common/permissions';
 import { ORG_ADMIN } from './predefined-roles';

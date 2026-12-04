@@ -6,7 +6,7 @@
  */
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { PrismaService } from '../apps/core/src/prisma/prisma.service';
+import { PrismaService as AuditPrisma } from '../apps/audit/src/prisma/prisma.service';
 import {
   branchId,
   createOrganization,
@@ -161,7 +161,7 @@ describe('Audit log', () => {
   });
 
   it('the app can only add entries, never change or delete them', async () => {
-    const prisma = fromService('core', PrismaService);
+    const prisma = fromService('audit', AuditPrisma);
     await expect(
       prisma.forAllOrganizations((db) => db.$executeRaw`UPDATE audit_logs SET action = 'x'`),
     ).rejects.toThrow(/permission denied/);

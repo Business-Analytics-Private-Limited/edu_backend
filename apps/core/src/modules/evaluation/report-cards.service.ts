@@ -16,8 +16,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, canSomewhere } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { AuditService } from '../audit/audit.service';
-import { FilesService, type Upload } from '../files/files.service';
+import { AuditService } from '@app/common/audit/audit.service';
+import { FilesClient, type Upload } from '@app/common/clients/files.client';
 import { ReportCardSettingsDto, ReportCardsQuery } from './dto/evaluation.dto';
 import { examContext } from './exams.service';
 import { computeResults, type ExamContext } from './marks.service';
@@ -40,7 +40,7 @@ export class ReportCardsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly files: FilesService,
+    private readonly files: FilesClient,
   ) {}
 
   // --- settings ------------------------------------------------------------------------------------
@@ -85,65 +85,59 @@ export class ReportCardsService {
     if (upload && head && !head.subarray(0, 4).equals(PNG) && !head.subarray(0, 3).equals(JPEG)) {
       throw new BadRequestException('The logo must be a PNG or JPG image');
     }
-    const oldKeys: string[] = [];
-    const result = await this.prisma.forOrganization(organizationId, async (db) => {
-      const file = await this.files.save(db, organizationId, upload, actor);
-      const current = await db.reportCardSettings.findUnique({ where: { organizationId } });
-      if (current?.logoFileId) {
-        const old = await db.storedFile.findFirst({ where: { id: current.logoFileId } });
-        if (old) {
-          oldKeys.push(old.storageKey);
-          await db.storedFile.delete({ where: { id: old.id } });
-        }
-      }
-      await db.reportCardSettings.upsert({
-        where: { organizationId },
-        create: { organizationId, ...DEFAULTS, logoFileId: file.id },
-        update: { logoFileId: file.id },
+    const file = await this.files.save(organizationId, upload, actor);
+    let oldFileId: string | null = null;
+    try {
+      await this.prisma.forOrganization(organizationId, async (db) => {
+        const current = await db.reportCardSettings.findUnique({ where: { organizationId } });
+        oldFileId = current?.logoFileId ?? null;
+        await db.reportCardSettings.upsert({
+          where: { organizationId },
+          create: { organizationId, ...DEFAULTS, logoFileId: file.id },
+          update: { logoFileId: file.id },
+        });
+        await this.audit.log(db, actor, {
+          action: 'set logo',
+          entity: 'report_card_settings',
+          entityId: organizationId,
+          details: { file: file.originalName },
+        });
       });
-      await this.audit.log(db, actor, {
-        action: 'set logo',
-        entity: 'report_card_settings',
-        entityId: organizationId,
-        details: { file: file.originalName },
-      });
-      return { hasLogo: true };
-    });
-    await this.files.removeLater(oldKeys);
-    return result;
+    } catch (error) {
+      await this.files.remove([file.id], actor); // the new file isn't used after all
+      throw error;
+    }
+    // The old logo's file, once the database change is saved.
+    if (oldFileId) await this.files.remove([oldFileId], actor);
+    return { hasLogo: true };
   }
 
   async removeLogo(organizationId: string, actor: CurrentUser) {
     assertCan(actor, 'evaluation.settings.update', WHOLE_ORGANIZATION);
-    const oldKeys: string[] = [];
-    await this.prisma.forOrganization(organizationId, async (db) => {
+    const oldFileId = await this.prisma.forOrganization(organizationId, async (db) => {
       const current = await db.reportCardSettings.findUnique({ where: { organizationId } });
-      if (!current?.logoFileId) return;
-      const old = await db.storedFile.findFirst({ where: { id: current.logoFileId } });
+      if (!current?.logoFileId) return null;
       await db.reportCardSettings.update({ where: { organizationId }, data: { logoFileId: null } });
-      if (old) {
-        oldKeys.push(old.storageKey);
-        await db.storedFile.delete({ where: { id: old.id } });
-      }
       await this.audit.log(db, actor, {
         action: 'remove logo',
         entity: 'report_card_settings',
         entityId: organizationId,
         details: {},
       });
+      return current.logoFileId;
     });
-    await this.files.removeLater(oldKeys);
+    if (oldFileId) await this.files.remove([oldFileId], actor);
     return { hasLogo: false };
   }
 
   /** The logo, to show on the settings screen. */
-  logo(organizationId: string, actor: CurrentUser) {
+  async logo(organizationId: string, actor: CurrentUser) {
     if (!canSomewhere(actor, 'evaluation.exam.view')) throw new NotFoundException('No logo');
-    return this.prisma.forOrganization(organizationId, async (db) => {
-      const s = await this.settingsOf(db, organizationId);
-      if (!s.logoFileId) throw new NotFoundException('No logo');
-      return this.files.open(db, s.logoFileId);
-    });
+    const s = await this.prisma.forOrganization(organizationId, (db) =>
+      this.settingsOf(db, organizationId),
+    );
+    if (!s.logoFileId) throw new NotFoundException('No logo');
+    return this.files.open(s.logoFileId, actor);
   }
 
   // --- cards ---------------------------------------------------------------------------------------
@@ -309,7 +303,7 @@ export class ReportCardsService {
       db.branch.findMany({ where: { organizationId }, select: { id: true, name: true } }),
       db.academicYear.findFirst({ where: { id: ctx.exam.academicYearId } }),
     ]);
-    const logo = settings.logoFileId ? await this.readLogo(db, settings.logoFileId) : null;
+    const logo = settings.logoFileId ? await this.readLogo(settings.logoFileId) : null;
     const branchName = new Map(branches.map((b) => [b.id, b.name]));
     const gradeKey = ctx.scheme
       ? ctx.scheme.bands.map((b) => `${b.grade} ${b.minPercentage}%+`).join(' · ')
@@ -371,12 +365,10 @@ export class ReportCardsService {
     });
   }
 
-  private async readLogo(db: Db, fileId: string): Promise<Buffer | null> {
+  private async readLogo(fileId: string): Promise<Buffer | null> {
     try {
-      const { stream } = await this.files.open(db, fileId);
-      const chunks: Buffer[] = [];
-      for await (const chunk of stream) chunks.push(Buffer.from(chunk as Buffer));
-      return Buffer.concat(chunks);
+      // As this service: the id comes from the organization's own settings.
+      return await this.files.read(fileId, null);
     } catch {
       return null; // a missing logo file must not stop the cards
     }

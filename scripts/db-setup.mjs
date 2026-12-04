@@ -5,11 +5,13 @@
  *   npm run db:reset     DELETES the development database and creates it again empty,
  *                     then migrates and seeds it (see package.json)
  *
- * Creates the development database "eduplatform". (Automated tests make their own temporary one.)
+ * Creates the development databases: "eduplatform" and one per service, e.g. "eduplatform_audit"
+ * (ADR-0040). (Automated tests make their own temporary ones.)
  * Needs DATABASE_ADMIN_URL (a PostgreSQL superuser) in the .env file.
  */
 import { readFileSync, existsSync } from 'node:fs';
 import pg from 'pg';
+import { DATABASES, nameFor } from './databases.mjs';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 
@@ -20,7 +22,7 @@ if (!adminUrl) {
 }
 
 const reset = process.argv.includes('--reset');
-const databases = ['eduplatform'];
+const databases = DATABASES.map((database) => nameFor('eduplatform', database));
 
 const client = new pg.Client({ connectionString: adminUrl });
 await client.connect();
@@ -30,7 +32,7 @@ try {
 
   // 2. Databases, owned by edu_owner
   for (const name of databases) {
-    if (reset && name === 'eduplatform') {
+    if (reset) {
       await client.query(`drop database if exists ${name} with (force)`);
       console.log(`Deleted database "${name}"`);
     }

@@ -1,11 +1,12 @@
 /**
  * Runs once before all end-to-end tests:
- *   1. creates a NEW, empty database just for this test run (e.g. eduplatform_test_1759123456789),
- *   2. applies every migration and runs the seed (modules + the test super admin),
- *   3. tells the tests to use it (TEST_DATABASE_NAME).
- * global-teardown.ts deletes that database afterwards. Existing databases are never touched.
+ *   1. creates NEW, empty databases just for this test run: eduplatform_test_1759123456789 and
+ *      one per service (…_audit, …), see scripts/databases.mjs,
+ *   2. applies every service's migrations and runs the seed (modules + the test super admin),
+ *   3. tells the tests to use them (TEST_DATABASE_NAME).
+ * global-teardown.ts deletes them afterwards. Existing databases are never touched.
  *
- * Needs DATABASE_ADMIN_URL in .env (a PostgreSQL superuser, only for creating the database).
+ * Needs DATABASE_ADMIN_URL in .env (a PostgreSQL superuser, only for creating the databases).
  */
 import { execSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -15,13 +16,17 @@ import { testDatabaseUrls } from './setup-env';
 export default async function globalSetup() {
   const adminUrl = process.env.DATABASE_ADMIN_URL;
   if (!adminUrl) throw new Error('DATABASE_ADMIN_URL is missing in .env (see .env.example)');
+  const { DATABASES, nameFor, prismaEnv } = await import('../scripts/databases.mjs');
 
   const name = `eduplatform_test_${Date.now()}`;
   const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
   try {
-    await admin.query(`create database ${name} owner edu_owner`);
-    await admin.query(`grant connect on database ${name} to edu_app`);
+    for (const database of DATABASES) {
+      const dbName = nameFor(name, database);
+      await admin.query(`create database ${dbName} owner edu_owner`);
+      await admin.query(`grant connect on database ${dbName} to edu_app`);
+    }
   } finally {
     await admin.end();
   }
@@ -29,7 +34,13 @@ export default async function globalSetup() {
   process.env.TEST_DATABASE_NAME = name; // read by setup-env.ts in the test workers
   const env = { ...process.env, ...testDatabaseUrls(name) };
   const cwd = join(__dirname, '..');
-  execSync('npx prisma migrate deploy', { cwd, env, stdio: 'ignore' });
+  for (const database of DATABASES) {
+    execSync(`npx prisma migrate deploy --schema ${database.schema}`, {
+      cwd,
+      env: prismaEnv(database, env),
+      stdio: 'ignore',
+    });
+  }
   execSync('npx prisma db seed', { cwd, env, stdio: 'ignore' });
 
   // The test super admin's seeded password counts as already changed (ADR-0028), so every test

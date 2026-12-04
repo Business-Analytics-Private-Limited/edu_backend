@@ -31,7 +31,7 @@ import type { CurrentUser } from '@app/common/current-user';
 import { paginated, toSkipTake } from '@app/common/pagination';
 import { can, describePlace, missingAt, Place, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { AuditService } from '../audit/audit.service';
+import { AuditService } from '@app/common/audit/audit.service';
 import { ORG_ADMIN } from '../roles/predefined-roles';
 import { CreateUserDto, ListUsersQuery, RoleAssignmentDto, UpdateUserDto } from './dto/user.dto';
 import { assertBranchInUse, findBranch } from '../organization/places-in-use';

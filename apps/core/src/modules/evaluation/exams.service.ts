@@ -26,7 +26,7 @@ import { assertCan, can, canSomewhere, type Place } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { ClassTree } from '../academic/class-tree';
 import { sectionLevel } from '../academic/presets';
-import { AuditService } from '../audit/audit.service';
+import { AuditService } from '@app/common/audit/audit.service';
 import { assertBranchInUse, findOrganization } from '../organization/places-in-use';
 import {
   CreateExamDto,

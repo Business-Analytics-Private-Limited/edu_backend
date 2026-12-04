@@ -29,7 +29,11 @@ export type ServiceName =
   | 'audit'
   | 'portal';
 
-export const SERVICES: ServiceInfo[] = [{ name: 'core', urlSetting: 'CORE_URL', port: 3100 }];
+export const SERVICES: ServiceInfo[] = [
+  { name: 'core', urlSetting: 'CORE_URL', port: 3100 },
+  { name: 'files', urlSetting: 'FILES_URL', port: 3107 },
+  { name: 'audit', urlSetting: 'AUDIT_URL', port: 3108 },
+];
 
 /**
  * Services planned but not moved out of "core" yet (ADR-0040, migration order). Calls to them go
@@ -42,8 +46,6 @@ const STILL_IN_CORE: ServiceName[] = [
   'students',
   'attendance',
   'evaluation',
-  'files',
-  'audit',
   'portal',
 ];
 

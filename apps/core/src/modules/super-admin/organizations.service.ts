@@ -16,7 +16,7 @@ import { Db, PrismaService } from '../../prisma/prisma.service';
 import { PRESETS } from '../academic/presets';
 import { giveBranchAllGroups } from '../academic/branch-groups';
 import { ensurePresets } from '../academic/structure.service';
-import { AuditService } from '../audit/audit.service';
+import { AuditService } from '@app/common/audit/audit.service';
 import { CreateBranchDto } from '../organization/dto/organization.dto';
 import { activeStudentCount } from '../organization/places-in-use';
 import { ORG_ADMIN } from '../roles/predefined-roles';

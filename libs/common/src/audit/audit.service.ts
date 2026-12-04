@@ -30,7 +30,7 @@ export interface AuditActor {
 
 /** Any JSON value (details of a change). */
 export type AuditDetails =
-  string | number | boolean | null | { [key: string]: unknown } | unknown[];
+  string | number | boolean | null | { readonly [key: string]: unknown } | readonly unknown[];
 
 export interface AuditEntry {
   action: string; // "create", "update", "delete", "suspend", ...

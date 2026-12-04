@@ -1,0 +1,59 @@
+// =================================================================================================
+// AUDIT SERVICE DATABASE (ADR-0027, ADR-0040): the audit log of every organization and of the
+// platform. Entries arrive as "audit.entry" events from every service.
+//
+// How to change it: edit this file, then
+//   npx prisma migrate dev --create-only --schema apps/audit/prisma/schema.prisma --name <what>
+// (with DATABASE_URL / DIRECT_DATABASE_URL pointing at eduplatform_audit), add row security for
+// new tables with organization_id, and run `npm run db:migrate`.
+// =================================================================================================
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../node_modules/@eduplatform/prisma-audit"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+model AuditLog {
+  /// The id of the "audit.entry" event, so an event delivered twice is stored once.
+  id             String   @id @db.Uuid
+  /// The organization the change belongs to (empty for super admin actions on the platform).
+  organizationId String?  @map("organization_id") @db.Uuid
+  actorType      String   @map("actor_type") // "super_admin", "user" or "unknown" (failed login)
+  /// Empty only for a failed login with an unknown email.
+  actorId        String?  @map("actor_id") @db.Uuid
+  /// The person's name at the time of the change, so the log reads "Ravi Kumar", not an id.
+  actorName      String?  @map("actor_name")
+  /// The branch the change happened at, so branch admins see their own part of the log.
+  branchId       String?  @map("branch_id") @db.Uuid
+  action         String // e.g. "create", "update", "delete", "suspend"
+  entity         String // e.g. "branch"
+  entityId       String?  @map("entity_id")
+  details        Json?
+  /// When the change happened (in the service that made it).
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([organizationId, createdAt])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+/// Events waiting to be sent to other services (every service has this table; ADR-0040).
+model OutboxEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  name        String
+  payload     Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz
+  attempts    Int       @default(0)
+  lastTriedAt DateTime? @map("last_tried_at") @db.Timestamptz
+  lastError   String?   @map("last_error")
+
+  @@index([sentAt, createdAt])
+  @@map("outbox_events")
+}

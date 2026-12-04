@@ -4,15 +4,21 @@
  * gateway, like the web app does.
  */
 import type { INestApplication, Type } from '@nestjs/common';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { OutboxRelay } from '@app/common/events/outbox-relay';
 import { SERVICES, type ServiceName } from '@app/common/services';
 import { createApp as createGateway } from '../apps/gateway/src/app';
+import { createApp as createAudit } from '../apps/audit/src/app';
 import { createApp as createCore } from '../apps/core/src/app';
+import { createApp as createFiles } from '../apps/files/src/app';
 
 type AppFactory = (options: { logger?: false }) => Promise<INestApplication>;
 
 const factories: Record<string, AppFactory> = {
   core: createCore,
+  files: createFiles,
+  audit: createAudit,
 };
 
 const running = new Map<ServiceName, INestApplication>();
@@ -39,10 +45,33 @@ export async function startPlatform(): Promise<INestApplication> {
     }
     running.clear();
   };
-  return new Proxy(gateway, {
-    get: (target, property, receiver) =>
-      property === 'close' ? closeAll : Reflect.get(target, property, receiver),
+
+  // Events (e.g. audit entries) reach other services a moment after the change. Before a test
+  // reads the audit log, every outbox is sent, so the test sees what a person would a second
+  // later instead of racing the relay.
+  const handle = gateway.getHttpAdapter().getInstance() as (
+    req: IncomingMessage,
+    res: ServerResponse,
+  ) => void;
+  const server = createServer((req, res) => {
+    if (!req.url?.includes('/audit-logs')) return handle(req, res);
+    void flushEvents().then(() => handle(req, res));
   });
+
+  return new Proxy(gateway, {
+    get: (target, property, receiver) => {
+      if (property === 'close') return closeAll;
+      if (property === 'getHttpServer') return () => server;
+      return Reflect.get(target, property, receiver);
+    },
+  });
+}
+
+/** Sends every service's waiting events now (twice: handling one may create another). */
+export async function flushEvents(): Promise<void> {
+  for (let round = 0; round < 2; round++) {
+    for (const app of running.values()) await app.get(OutboxRelay).runOnce();
+  }
 }
 
 /** Something from inside a running service, e.g. its PrismaService, for checks in tests. */

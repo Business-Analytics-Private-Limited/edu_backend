@@ -23,7 +23,7 @@ import type { Prisma } from '@prisma/client';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { AuditActor, AuditService } from '../audit/audit.service';
+import { AuditActor, AuditService } from '@app/common/audit/audit.service';
 import { StudentLookupService } from '../students/student-lookup.service';
 import { AlertSender } from './alert-sender';
 import { emptyCounts, percentage } from './attendance-rules';

@@ -7,18 +7,18 @@
  */
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Prisma } from '@prisma/client';
+import { Prisma } from '@eduplatform/prisma-audit';
 import type { CurrentUser as CurrentUserType } from '@app/common/current-user';
 import { RequirePermission } from '@app/common/decorators/access.decorators';
 import { CurrentUser, OrganizationId } from '@app/common/decorators/current-user.decorator';
 import { paginated, PaginationQuery, toSkipTake } from '@app/common/pagination';
 import { reachOf } from '@app/common/scope';
-import { PrismaService } from '../../prisma/prisma.service';
+import { PrismaService } from '../prisma/prisma.service';
 
 @ApiTags('Organization: audit log')
 @ApiBearerAuth()
 @Controller('audit-logs')
-export class AuditController {
+export class AuditLogController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get()

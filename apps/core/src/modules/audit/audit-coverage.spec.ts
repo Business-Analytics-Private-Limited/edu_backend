@@ -14,11 +14,9 @@ const MODULES = join(__dirname, '..');
 
 /** "file :: method" -> why it doesn't log itself. */
 const ALLOWED: Record<string, string> = {
-  'audit/audit.service.ts :: log': 'it IS the audit log',
   'auth/auth.service.ts :: updateAccount':
     'failed-login counter; the attempt is logged by the caller',
   'auth/auth.service.ts :: startSession': 'part of a login, which is logged',
-  'files/files.service.ts :: save': 'called by documents upload, which logs',
   'academic/structure.service.ts :: ensurePresets':
     'built-in years of a new organization (logged with it) or the startup sync',
   'academic/structure.service.ts :: ensureChild': 'part of set groups / add stream, which log',

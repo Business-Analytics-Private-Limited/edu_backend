@@ -1,13 +1,13 @@
 /**
- * The audit log. @Global so every feature can use AuditService without importing this module.
+ * The audit log, for core's features. AuditService (libs/common) writes each entry to core's
+ * outbox; the Audit service stores and shows the log (ADR-0040). @Global so every feature can
+ * use AuditService without importing this module.
  */
 import { Global, Module } from '@nestjs/common';
-import { AuditController } from './audit.controller';
-import { AuditService } from './audit.service';
+import { AuditService } from '@app/common/audit/audit.service';
 
 @Global()
 @Module({
-  controllers: [AuditController],
   providers: [AuditService],
   exports: [AuditService],
 })

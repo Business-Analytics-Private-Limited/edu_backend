@@ -18,7 +18,7 @@ import {
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, inReach, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { AuditService } from '../audit/audit.service';
+import { AuditService } from '@app/common/audit/audit.service';
 import { GuardianDto, UpdateGuardianDto } from './dto/student.dto';
 import { findVisibleStudent, placeOf } from './placement';
 

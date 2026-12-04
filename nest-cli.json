@@ -11,7 +11,10 @@
     "plugins": [
       {
         "name": "@nestjs/swagger",
-        "options": { "introspectComments": true, "classValidatorShim": true }
+        "options": {
+          "introspectComments": true,
+          "classValidatorShim": true
+        }
       }
     ]
   },
@@ -33,6 +36,18 @@
       "root": "apps/gateway",
       "entryFile": "main",
       "sourceRoot": "apps/gateway/src"
+    },
+    "audit": {
+      "type": "application",
+      "root": "apps/audit",
+      "entryFile": "main",
+      "sourceRoot": "apps/audit/src"
+    },
+    "files": {
+      "type": "application",
+      "root": "apps/files",
+      "entryFile": "main",
+      "sourceRoot": "apps/files/src"
     }
   }
 }

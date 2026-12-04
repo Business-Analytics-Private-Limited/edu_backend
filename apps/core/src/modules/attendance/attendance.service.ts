@@ -29,7 +29,7 @@ import { assertCan, can } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AcademicLookupService } from '../academic/academic-lookup.service';
 import type { ClassTree } from '../academic/class-tree';
-import { AuditService } from '../audit/audit.service';
+import { AuditService } from '@app/common/audit/audit.service';
 import { assertBranchInUse, findBranch } from '../organization/places-in-use';
 import { StudentLookupService } from '../students/student-lookup.service';
 import { emptyCounts, percentage } from './attendance-rules';

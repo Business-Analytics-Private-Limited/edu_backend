@@ -58,7 +58,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiProduces, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { MAX_FILE_BYTES, type Upload } from '../files/files.service';
+import { MAX_FILE_BYTES, type Upload } from '@app/common/clients/files.client';
 import type { CurrentUser as CurrentUserType } from '@app/common/current-user';
 import { RequirePermission } from '@app/common/decorators/access.decorators';
 import { CurrentUser, OrganizationId } from '@app/common/decorators/current-user.decorator';
@@ -381,7 +381,7 @@ export class EvaluationController {
   @Put('report-card-settings/logo')
   @RequirePermission('evaluation.settings.update')
   @ApiConsumes('multipart/form-data')
-  // Kept in memory (at most 5 MB, one file); FilesService checks and stores it.
+  // Kept in memory (at most 5 MB, one file); the Files service checks and stores it.
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES, files: 1 } }))
   setLogo(
     @OrganizationId() organizationId: string,

@@ -39,7 +39,7 @@ import { paginated, toSkipTake } from '@app/common/pagination';
 import { assertCan, can, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { ClassTree } from '../academic/class-tree';
-import { AuditService } from '../audit/audit.service';
+import { AuditService } from '@app/common/audit/audit.service';
 import { findOrganization } from '../organization/places-in-use';
 import { admissionNumberFor, checkPattern, render } from './admission-numbers';
 import {

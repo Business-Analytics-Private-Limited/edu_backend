@@ -156,7 +156,6 @@ model Organization {
   importRuns         ImportRun[]
   branchGroups       BranchGroup[]
   attendanceRecords  AttendanceRecord[]
-  storedFiles        StoredFile[]
   documentTypes      DocumentType[]
   studentDocuments   StudentDocument[]
   admissionSequences AdmissionSequence[]
@@ -351,27 +350,20 @@ model UserRole {
 
 /// Who changed what, and when. Written by AuditService for every create, update and delete.
 /// Add-only: the app can't change or delete entries (ADR-0027).
-model AuditLog {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  /// The organization the change belongs to (empty for super admin actions on the platform).
-  organizationId String?  @map("organization_id") @db.Uuid
-  actorType      String   @map("actor_type") // "super_admin", "user" or "unknown" (failed login)
-  /// Empty only for a failed login with an unknown email.
-  actorId        String?  @map("actor_id") @db.Uuid
-  /// The person's name at the time of the change, so the log reads "Ravi Kumar", not an id.
-  actorName      String?  @map("actor_name")
-  /// The branch the change happened at, so branch admins see their own part of the log.
-  /// A plain id (no foreign key): the log stays even if the branch is deleted.
-  branchId       String?  @map("branch_id") @db.Uuid
-  action         String // e.g. "create", "update", "delete", "suspend"
-  entity         String // e.g. "branch"
-  entityId       String?  @map("entity_id")
-  details        Json?
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+/// Events waiting to be sent to other services, e.g. audit entries for the Audit service
+/// (ADR-0040). Written in the same transaction as the change; sent by the outbox relay.
+model OutboxEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  name        String
+  payload     Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz
+  attempts    Int       @default(0)
+  lastTriedAt DateTime? @map("last_tried_at") @db.Timestamptz
+  lastError   String?   @map("last_error")
 
-  @@index([organizationId, createdAt])
-  @@index([createdAt])
-  @@map("audit_logs")
+  @@index([sentAt, createdAt])
+  @@map("outbox_events")
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -1214,27 +1206,6 @@ model AttendanceAlert {
 // FILES and STUDENT DOCUMENTS (ADR-0023)
 // -------------------------------------------------------------------------------------------------
 
-/// An uploaded file. The bytes are in the file storage (src/modules/files) under `storageKey`;
-/// this row is what the database knows about them. Only reachable through the API.
-model StoredFile {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
-  originalName   String   @map("original_name")
-  mimeType       String   @map("mime_type")
-  sizeBytes      Int      @map("size_bytes")
-  /// SHA-256 of the content, to spot duplicates and check integrity.
-  sha256         String
-  storageKey     String   @unique @map("storage_key")
-  createdBy      String   @map("created_by") @db.Uuid
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  organization Organization     @relation(fields: [organizationId], references: [id])
-  document     StudentDocument?
-
-  @@index([organizationId])
-  @@map("stored_files")
-}
-
 /// What the organization collects from students, e.g. "Transfer certificate".
 model DocumentType {
   id              String   @id @default(uuid(7)) @db.Uuid
@@ -1267,7 +1238,12 @@ model StudentDocument {
   organizationId String         @map("organization_id") @db.Uuid
   studentId      String         @map("student_id") @db.Uuid
   documentTypeId String         @map("document_type_id") @db.Uuid
+  /// The file in the Files service (ADR-0040), with its details copied here so lists of
+  /// documents don't need to ask the Files service.
   fileId         String         @unique @map("file_id") @db.Uuid
+  fileName       String         @map("file_name")
+  fileType       String         @map("file_type")
+  fileSize       Int            @map("file_size")
   status         DocumentStatus @default(UPLOADED)
   /// e.g. why it was rejected.
   note           String?
@@ -1281,7 +1257,6 @@ model StudentDocument {
   organization Organization @relation(fields: [organizationId], references: [id])
   student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
   documentType DocumentType @relation(fields: [documentTypeId], references: [id], onDelete: Restrict)
-  file         StoredFile   @relation(fields: [fileId], references: [id], onDelete: Restrict)
 
   @@index([organizationId])
   @@index([studentId])

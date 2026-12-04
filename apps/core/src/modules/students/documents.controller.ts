@@ -36,7 +36,7 @@ import type { Response } from 'express';
 import type { CurrentUser as CurrentUserType } from '@app/common/current-user';
 import { PortalUser, RequirePermission } from '@app/common/decorators/access.decorators';
 import { CurrentUser, OrganizationId } from '@app/common/decorators/current-user.decorator';
-import { MAX_FILE_BYTES, Upload } from '../files/files.service';
+import { MAX_FILE_BYTES, type Upload } from '@app/common/clients/files.client';
 import { DocumentsService } from './documents.service';
 import {
   CreateDocumentTypeDto,
@@ -122,7 +122,7 @@ export class DocumentsController {
   @Post('students/:id/documents')
   @RequirePermission('students.document.create')
   @ApiConsumes('multipart/form-data')
-  // Kept in memory (at most 5 MB, one file); FilesService checks and stores it.
+  // Kept in memory (at most 5 MB, one file); the Files service checks and stores it.
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES, files: 1 } }))
   upload(
     @OrganizationId() organizationId: string,

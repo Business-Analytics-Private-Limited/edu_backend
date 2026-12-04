@@ -27,7 +27,7 @@ import {
 } from '@nestjs/common';
 import type { CurrentUser } from '@app/common/current-user';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { AuditService } from '../audit/audit.service';
+import { AuditService } from '@app/common/audit/audit.service';
 import { CreatePredefinedRoleDto } from './dto/role.dto';
 import { ALL_PERMISSION_KEYS, isKnownPermission } from '@app/common/permissions';
 import { ORG_ADMIN, PREDEFINED_ROLES } from './predefined-roles';

@@ -16,8 +16,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, canSomewhere } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { AuditService } from '../audit/audit.service';
-import { FilesService, Upload } from '../files/files.service';
+import { AuditService } from '@app/common/audit/audit.service';
+import { FilesClient, type Upload } from '@app/common/clients/files.client';
 import { CreateDocumentTypeDto, ReviewDocumentDto, UpdateDocumentTypeDto } from './dto/student.dto';
 import { findVisibleStudent, placeOf } from './placement';
 
@@ -30,15 +30,29 @@ const DOCUMENT_FIELDS = {
   verifiedAt: true,
   createdAt: true,
   documentType: { select: { id: true, name: true, visibleInPortal: true } },
-  file: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } },
+  fileId: true,
+  fileName: true,
+  fileType: true,
+  fileSize: true,
 } as const;
+
+/** A document as the API shows it: the file's details under "file", as before the split. */
+function withFile<
+  T extends { fileId: string; fileName: string; fileType: string; fileSize: number },
+>(document: T) {
+  const { fileId, fileName, fileType, fileSize, ...rest } = document;
+  return {
+    ...rest,
+    file: { id: fileId, originalName: fileName, mimeType: fileType, sizeBytes: fileSize },
+  };
+}
 
 @Injectable()
 export class DocumentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly files: FilesService,
+    private readonly files: FilesClient,
   ) {}
 
   // --- Document types ----------------------------------------------------------------------------
@@ -136,7 +150,10 @@ export class DocumentsService {
       const have = new Set(
         documents.filter((d) => d.status !== 'REJECTED').map((d) => d.documentType.id),
       );
-      return { documents, missing: required.filter((t) => !have.has(t.id)) };
+      return {
+        documents: documents.map(withFile),
+        missing: required.filter((t) => !have.has(t.id)),
+      };
     });
   }
 
@@ -147,7 +164,7 @@ export class DocumentsService {
     upload: Upload | undefined,
     actor: CurrentUser,
   ) {
-    let savedKey: string | undefined;
+    let savedFileId: string | undefined;
     try {
       return await this.prisma.forOrganization(organizationId, async (db) => {
         const student = await findVisibleStudent(db, organizationId, studentId, actor);
@@ -159,14 +176,17 @@ export class DocumentsService {
         if (!type) throw new BadRequestException("Choose one of the organization's document types");
         if (!type.isActive) throw new BadRequestException(`${type.name} is not in use any more`);
 
-        const file = await this.files.save(db, organizationId, upload, actor);
-        savedKey = file.storageKey;
+        const file = await this.files.save(organizationId, upload, actor);
+        savedFileId = file.id;
         const document = await db.studentDocument.create({
           data: {
             organizationId,
             studentId,
             documentTypeId,
             fileId: file.id,
+            fileName: file.originalName,
+            fileType: file.mimeType,
+            fileSize: file.sizeBytes,
             uploadedBy: actor.id,
             uploadedByName: actor.name,
           },
@@ -179,11 +199,11 @@ export class DocumentsService {
           ...place,
           details: { type: type.name, file: file.originalName, size: file.sizeBytes },
         });
-        return document;
+        return withFile(document);
       });
     } catch (error) {
-      // The transaction failed after the file was written: remove the orphan.
-      if (savedKey) await this.files.removeLater([savedKey]);
+      // The transaction failed after the file was stored: remove the orphan.
+      if (savedFileId) await this.files.remove([savedFileId], actor);
       throw error;
     }
   }
@@ -221,34 +241,38 @@ export class DocumentsService {
         ...place,
         details: { type: existing.documentType.name, note: dto.note },
       });
-      return document;
+      return withFile(document);
     });
   }
 
   async delete(organizationId: string, studentId: string, documentId: string, actor: CurrentUser) {
-    const storageKey = await this.prisma.forOrganization(organizationId, async (db) => {
+    const fileId = await this.prisma.forOrganization(organizationId, async (db) => {
       const student = await findVisibleStudent(db, organizationId, studentId, actor);
       const place = placeOf(student);
       assertCan(actor, 'students.document.delete', place);
       const existing = await this.findDocument(db, studentId, documentId);
       await db.studentDocument.delete({ where: { id: documentId } });
-      await db.storedFile.delete({ where: { id: existing.fileId } });
       await this.audit.log(db, actor, {
         action: 'delete document',
         entity: 'student',
         entityId: studentId,
         ...place,
-        details: { type: existing.documentType.name, file: existing.file.originalName },
+        details: { type: existing.documentType.name, file: existing.fileName },
       });
-      return existing.file.storageKey;
+      return existing.fileId;
     });
-    await this.files.removeLater([storageKey]); // only once the database change is saved
+    await this.files.remove([fileId], actor); // only once the database change is saved
     return { deleted: true };
   }
 
   /** The file of a student's document, for downloading. */
-  download(organizationId: string, studentId: string, documentId: string, actor: CurrentUser) {
-    return this.prisma.forOrganization(organizationId, async (db) => {
+  async download(
+    organizationId: string,
+    studentId: string,
+    documentId: string,
+    actor: CurrentUser,
+  ) {
+    const fileId = await this.prisma.forOrganization(organizationId, async (db) => {
       const student = await findVisibleStudent(db, organizationId, studentId, actor);
       if (!can(actor, 'students.document.view', placeOf(student))) {
         throw new NotFoundException('Document not found');
@@ -262,8 +286,9 @@ export class DocumentsService {
         ...placeOf(student),
         details: { documentId },
       });
-      return this.files.open(db, document.fileId);
+      return document.fileId;
     });
+    return this.files.open(fileId, actor);
   }
 
   // --- Portal (parents and students) ----------------------------------------------------------
@@ -271,18 +296,19 @@ export class DocumentsService {
   /** Documents of a linked student whose type is visible in the portal. */
   portalList(actor: CurrentUser, studentId: string) {
     this.checkLinked(actor, studentId);
-    return this.prisma.forOrganization(actor.organizationId!, (db) =>
-      db.studentDocument.findMany({
+    return this.prisma.forOrganization(actor.organizationId!, async (db) => {
+      const documents = await db.studentDocument.findMany({
         where: { studentId, documentType: { visibleInPortal: true } },
         select: DOCUMENT_FIELDS,
         orderBy: { createdAt: 'desc' },
-      }),
-    );
+      });
+      return documents.map(withFile);
+    });
   }
 
-  portalDownload(actor: CurrentUser, studentId: string, documentId: string) {
+  async portalDownload(actor: CurrentUser, studentId: string, documentId: string) {
     this.checkLinked(actor, studentId);
-    return this.prisma.forOrganization(actor.organizationId!, async (db) => {
+    const fileId = await this.prisma.forOrganization(actor.organizationId!, async (db) => {
       const document = await db.studentDocument.findFirst({
         where: { id: documentId, studentId, documentType: { visibleInPortal: true } },
       });
@@ -295,8 +321,9 @@ export class DocumentsService {
         ...placeOf(student),
         details: { documentId, viaPortal: true },
       });
-      return this.files.open(db, document.fileId);
+      return document.fileId;
     });
+    return this.files.open(fileId, actor);
   }
 
   // --- Helpers ---------------------------------------------------------------------------------
@@ -314,7 +341,7 @@ export class DocumentsService {
   private async findDocument(db: Db, studentId: string, documentId: string) {
     const document = await db.studentDocument.findFirst({
       where: { id: documentId, studentId },
-      include: { documentType: true, file: true },
+      include: { documentType: true },
     });
     if (!document) throw new NotFoundException('Document not found');
     return document;

@@ -22,7 +22,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import type { AttendanceDevice, AttendanceDeviceUser } from '@prisma/client';
 import { timingSafeEqual } from 'crypto';
 import { Db, PrismaService } from '../../prisma/prisma.service';
-import { AuditService } from '../audit/audit.service';
+import { AuditService } from '@app/common/audit/audit.service';
 import { StudentLookupService } from '../students/student-lookup.service';
 import { atLocalTime, localDay, mergeWins, statusFromPunches } from './attendance-rules';
 import { AttendanceSettingsService, EffectiveSettings } from './attendance-settings.service';

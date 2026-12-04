@@ -6,6 +6,7 @@
  * In the service's root module:   EventsModule.forService(PrismaService)
  */
 import { DynamicModule, Global, Module, Type } from '@nestjs/common';
+import { ClientsModule } from '../clients/clients.module';
 import { ServiceClient } from '../clients/service-client';
 import { EventHandlers } from './event-handlers';
 import { EventsController } from './events.controller';
@@ -17,9 +18,9 @@ export class EventsModule {
   static forService(prisma: Type<OutboxStore>): DynamicModule {
     return {
       module: EventsModule,
+      imports: [ClientsModule],
       controllers: [EventsController],
       providers: [
-        ServiceClient,
         EventHandlers,
         {
           provide: OutboxRelay,
@@ -27,7 +28,7 @@ export class EventsModule {
           useFactory: (store: OutboxStore, client: ServiceClient) => new OutboxRelay(store, client),
         },
       ],
-      exports: [ServiceClient, EventHandlers, OutboxRelay],
+      exports: [EventHandlers, OutboxRelay],
     };
   }
 }

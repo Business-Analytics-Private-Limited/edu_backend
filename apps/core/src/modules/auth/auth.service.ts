@@ -27,7 +27,7 @@ import { authenticator } from 'otplib';
 import type { CurrentUser, JwtPayload } from '@app/common/current-user';
 import { open } from '@app/common/secret-box';
 import { PrismaService } from '../../prisma/prisma.service';
-import { AuditActor, AuditService } from '../audit/audit.service';
+import { AuditActor, AuditService } from '@app/common/audit/audit.service';
 import type { LoginDto } from './dto/login.dto';
 
 /** The same message for "no such email" and "wrong password", so nobody can probe for emails. */

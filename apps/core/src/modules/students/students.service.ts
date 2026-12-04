@@ -29,8 +29,8 @@ import { paginated, toSkipTake } from '@app/common/pagination';
 import { assertCan, can } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { ClassTree } from '../academic/class-tree';
-import { AuditService } from '../audit/audit.service';
-import { FilesService } from '../files/files.service';
+import { AuditService } from '@app/common/audit/audit.service';
+import { FilesClient } from '@app/common/clients/files.client';
 import { assertBranchInUse, findBranch, findOrganization } from '../organization/places-in-use';
 import { admissionNumberFor } from './admission-numbers';
 import {
@@ -86,7 +86,7 @@ export class StudentsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly guardians: GuardiansService,
-    private readonly files: FilesService,
+    private readonly files: FilesClient,
     private readonly events: EventEmitter2,
   ) {}
 
@@ -442,16 +442,17 @@ export class StudentsService {
 
   /** For mistakes only (leaving uses "leave"). Removes enrolments, links and history too. */
   async delete(organizationId: string, id: string, actor: CurrentUser) {
-    const storageKeys = await this.prisma.forOrganization(organizationId, async (db) => {
+    const fileIds = await this.prisma.forOrganization(organizationId, async (db) => {
       const existing = await findVisibleStudent(db, organizationId, id, actor);
       const place = placeOf(existing);
       assertCan(actor, 'students.student.delete', place);
       // Other modules may refuse (e.g. Attendance: the student has attendance on record). They
       // answer through this event instead of Students reading their tables (ADR-0039).
       await this.events.emitAsync('student.deleting', { organizationId, studentId: id });
-      const files = (
-        await db.studentDocument.findMany({ where: { studentId: id }, select: { file: true } })
-      ).map((d) => d.file);
+      const documents = await db.studentDocument.findMany({
+        where: { studentId: id },
+        select: { fileId: true },
+      });
       const guardianIds = (
         await db.studentGuardian.findMany({
           where: { studentId: id },
@@ -459,7 +460,6 @@ export class StudentsService {
         })
       ).map((g) => g.guardianId);
       await db.student.delete({ where: { id } }); // documents go with the student
-      await db.storedFile.deleteMany({ where: { id: { in: files.map((f) => f.id) } } });
       // Guardians who no longer belong to any student go too.
       await db.guardian.deleteMany({ where: { id: { in: guardianIds }, students: { none: {} } } });
       await this.audit.log(db, actor, {
@@ -469,10 +469,10 @@ export class StudentsService {
         ...place,
         details: { admissionNo: existing.admissionNo, fullName: existing.fullName },
       });
-      return files.map((f) => f.storageKey);
+      return documents.map((d) => d.fileId);
     });
-    // The documents' files on disk, once the database change is saved.
-    await this.files.removeLater(storageKeys);
+    // The documents' files (Files service), once the database change is saved.
+    await this.files.remove(fileIds, actor);
     return { deleted: true };
   }
 

@@ -9,11 +9,12 @@
  */
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Prisma } from '@prisma/client';
+import { Prisma } from '@eduplatform/prisma-audit';
 import { IsOptional, IsString, Length, Matches } from 'class-validator';
 import { SuperAdminOnly } from '@app/common/decorators/access.decorators';
+import { TenantClient } from '@app/common/clients/tenant.client';
 import { paginated, PaginationQuery, toSkipTake } from '@app/common/pagination';
-import { PrismaService } from '../../prisma/prisma.service';
+import { PrismaService } from '../prisma/prisma.service';
 
 const UUID_OR_PLATFORM =
   /^(platform|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
@@ -36,10 +37,13 @@ export class PlatformAuditQuery extends PaginationQuery {
 @SuperAdminOnly()
 @Controller('super-admin/audit-logs')
 export class PlatformAuditController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tenant: TenantClient,
+  ) {}
 
   @Get()
-  list(@Query() query: PlatformAuditQuery) {
+  async list(@Query() query: PlatformAuditQuery) {
     const where: Prisma.AuditLogWhereInput = {
       ...(query.organizationId === 'platform'
         ? { organizationId: null }
@@ -48,26 +52,25 @@ export class PlatformAuditController {
           : {}),
       ...(query.action ? { action: query.action } : {}),
     };
-    return this.prisma.forAllOrganizations(async (db) => {
-      const [items, total] = await Promise.all([
+    const [items, total] = await this.prisma.forAllOrganizations((db) =>
+      Promise.all([
         db.auditLog.findMany({ where, orderBy: { createdAt: 'desc' }, ...toSkipTake(query) }),
         db.auditLog.count({ where }),
-      ]);
-      // The organization's name next to each entry, so the list reads without ids.
-      const ids = [...new Set(items.map((i) => i.organizationId).filter((id) => id !== null))];
-      const organizations = await db.organization.findMany({
-        where: { id: { in: ids } },
-        select: { id: true, name: true },
-      });
-      const nameOf = new Map(organizations.map((o) => [o.id, o.name]));
-      return paginated(
-        items.map((item) => ({
-          ...item,
-          organizationName: item.organizationId ? (nameOf.get(item.organizationId) ?? null) : null,
-        })),
-        total,
-        query,
-      );
-    });
+      ]),
+    );
+    // The organization's name next to each entry, so the list reads without ids. Organizations
+    // belong to the Tenant service.
+    const ids = [
+      ...new Set(items.map((i) => i.organizationId).filter((id): id is string => id !== null)),
+    ];
+    const nameOf = await this.tenant.organizationNames(ids);
+    return paginated(
+      items.map((item) => ({
+        ...item,
+        organizationName: item.organizationId ? (nameOf.get(item.organizationId) ?? null) : null,
+      })),
+      total,
+      query,
+    );
   }
 }

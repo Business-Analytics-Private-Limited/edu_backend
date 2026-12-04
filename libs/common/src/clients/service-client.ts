@@ -58,6 +58,21 @@ export class ServiceClient {
     path: string,
     options: CallOptions = {},
   ): Promise<T> {
+    const res = await this.raw(service, method, path, options);
+    const text = await res.text();
+    return (text ? safeJson(text) : undefined) as T;
+  }
+
+  /**
+   * The answer itself, for bodies that aren't JSON (a file's bytes). Error answers are thrown
+   * the same way as in call().
+   */
+  async raw(
+    service: ServiceName,
+    method: string,
+    path: string,
+    options: CallOptions = {},
+  ): Promise<Response> {
     const url = new URL(`${serviceUrl(service)}${path}`);
     for (const [name, value] of Object.entries(options.query ?? {})) {
       if (value === undefined || value === null) continue;
@@ -86,15 +101,17 @@ export class ServiceClient {
       throw new ServiceUnavailableException(`The ${service} service is not available; try again`);
     }
 
-    const text = await res.text();
-    const data: unknown = text ? safeJson(text) : undefined;
     if (!res.ok) {
+      const text = await res.text();
+      const data = text ? safeJson(text) : undefined;
       throw new HttpException(
-        (data as object | undefined) ?? { statusCode: res.status, message: text },
+        typeof data === 'object' && data !== null
+          ? data
+          : { statusCode: res.status, message: text || 'Error' },
         res.status,
       );
     }
-    return data as T;
+    return res;
   }
 }
 

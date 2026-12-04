@@ -13,18 +13,16 @@
  */
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
-import { AccessGuard } from '@app/common/guards/access.guard';
-import { CallerGuard } from '@app/common/guards/caller.guard';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { SERVICE_GUARDS } from '@app/common/guards/service-guards';
+import { EventsModule } from '@app/common/events/events.module';
 import { RequestLoggerMiddleware } from '@app/common/middleware/request-logger.middleware';
 import { AcademicModule } from './modules/academic/academic.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { EvaluationModule } from './modules/evaluation/evaluation.module';
-import { FilesModule } from './modules/files/files.module';
 import { HealthModule } from './modules/health/health.module';
 import { OrganizationModule } from './modules/organization/organization.module';
 import { PortalModule } from './modules/portal/portal.module';
@@ -33,6 +31,7 @@ import { StudentsModule } from './modules/students/students.module';
 import { SuperAdminModule } from './modules/super-admin/super-admin.module';
 import { UsersModule } from './modules/users/users.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { PrismaService } from './prisma/prisma.service';
 
 @Module({
   imports: [
@@ -43,8 +42,9 @@ import { PrismaModule } from './prisma/prisma.module';
     // Modules tell each other things through events, e.g. "student.deleting" (ADR-0039).
     EventEmitterModule.forRoot(),
     PrismaModule,
+    // Sends core's events (audit entries, …) to other services through the outbox (ADR-0040).
+    EventsModule.forService(PrismaService),
     AuditModule,
-    FilesModule,
 
     // Features
     HealthModule,
@@ -60,10 +60,8 @@ import { PrismaModule } from './prisma/prisma.module';
     RolesModule,
   ],
   providers: [
-    // Guards run before every endpoint, in this order.
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
-    { provide: APP_GUARD, useClass: CallerGuard },
-    { provide: APP_GUARD, useClass: AccessGuard },
+    // Guards run before every endpoint, in this order (libs/common/src/guards/service-guards.ts).
+    ...SERVICE_GUARDS,
   ],
 })
 export class AppModule implements NestModule {
