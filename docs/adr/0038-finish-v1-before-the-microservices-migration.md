@@ -1,6 +1,6 @@
 # ADR-0038: Finish v1 in today's backend before the microservices migration
 
-Status: Accepted
+Status: Accepted; order changed by ADR-0040 (the owner asked for the services first)
 Date: 2026-11-27
 
 Accepts ADR-0024 (microservices and tenant sharding) as the target, and sets when it starts. Changes one part of ADR-0024: password reset is built now, in today's backend, instead of in M2.

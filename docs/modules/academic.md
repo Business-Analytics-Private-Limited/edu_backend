@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Built** |
-| Code | `src/modules/academic/` (`presets.ts` = what each type gets, `structure.service.ts` = the engine, `class-tree.ts` = labels and lookups) |
+| Code | `apps/academic/src/modules/academic/` (Academic service) (`presets.ts` = what each type gets, `structure.service.ts` = the engine, `class-tree.ts` = labels and lookups) |
 | Tables | `academic_years`, `classes`, `branch_groups`, `subjects`, `class_subjects`, `holidays`; `organizations.level_names`, `organizations.weekly_off_days` |
 | Decisions | ADR-0030 (one engine shaped by the organization's type; replaces ADR-0019), ADR-0032 (groups per branch), ADR-0033 (courses without specializations; editing courses) |
 | Switched on by | the super admin, per organization (module key `academic`) |

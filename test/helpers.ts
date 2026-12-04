@@ -2,18 +2,15 @@
  * Small helpers for the end-to-end tests.
  */
 import { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { AppModule } from '../src/app.module';
-import { setupApp } from '../src/setup-app';
+import { startPlatform } from './platform';
 
-/** Starts the real app, with the same settings as in production (setupApp). */
+/**
+ * Starts the real backend (every service and the gateway, test/platform.ts) and returns the
+ * gateway: tests call the API through it, like the web app does.
+ */
 export async function createTestApp(): Promise<INestApplication> {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  const app = moduleRef.createNestApplication({ logger: false });
-  setupApp(app);
-  await app.init();
-  return app;
+  return startPlatform();
 }
 
 /**

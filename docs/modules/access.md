@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Built** |
-| Code | `src/modules/auth/`, `src/modules/users/`, `src/modules/roles/`, `src/common/scope.ts`, `src/common/guards/` |
+| Code | `apps/identity/src/modules/` (`auth`, `users`, `roles`; Identity service), `libs/common/src/scope.ts`, `libs/common/src/guards/` |
 | Tables | `super_admins`, `users`, `roles`, `role_templates`, `user_roles` |
 | Decisions | ADR-0015 (JWT login), ADR-0017 (predefined roles, several roles), ADR-0018 (places) |
 | Design | [docs/04-roles-and-permissions.md](../04-roles-and-permissions.md) |
@@ -34,7 +34,7 @@ Every request reloads the user, so deactivating a user or suspending an organiza
 
 ## Permissions
 
-`module.resource.action`, with actions **view, create, update (Edit), delete** plus special ones (mark, correct, import, export, promote, transfer). The full list is `src/modules/roles/permissions.ts`; screens show it as a grid. A permission of a module the organization doesn't have does nothing.
+`module.resource.action`, with actions **view, create, update (Edit), delete** plus special ones (mark, correct, import, export, promote, transfer). The full list is `libs/common/src/permissions.ts`; screens show it as a grid. A permission of a module the organization doesn't have does nothing.
 
 ## Roles
 
@@ -50,7 +50,7 @@ Every request reloads the user, so deactivating a user or suspending an organiza
 | DTP operator | a branch | data entry, no delete |
 | Parent / Student | from a student's record | not given from the Users page |
 
-Starting permissions: `src/modules/roles/predefined-roles.ts`; afterwards the database (`role_templates`) is the source of truth.
+Starting permissions: `apps/identity/src/modules/roles/predefined-roles.ts`; afterwards the database (`role_templates`) is the source of truth.
 
 **Own roles**: an organization creates its own (with the permission for the whole organization).
 

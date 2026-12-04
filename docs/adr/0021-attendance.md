@@ -1,6 +1,6 @@
 # ADR-0021: Attendance — daily records per section, versions instead of overwrites, a correction window
 
-Status: Accepted
+Status: Accepted; extended by ADR-0039 (the correction window is now `attendance_settings.lock_days`)
 Date: 2026-10-02
 
 Builds on ADR-0018 (places), ADR-0019 (academic structure and calendar), ADR-0020 (students and sections). Simplifies docs/modules/attendance.md (written before ADR-0015).
