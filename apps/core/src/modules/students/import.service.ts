@@ -23,6 +23,8 @@
  * Admission numbers: the organization admin chooses AUTOMATIC (from a pattern) or MANUAL
  * ("students.settings.update" for the whole organization).
  */
+import { IdentityClient } from '@app/common/clients/identity.client';
+import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { plainToInstance, Type } from 'class-transformer';
@@ -40,7 +42,7 @@ import { assertCan, can, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { ClassTree } from '../academic/class-tree';
 import { AuditService } from '@app/common/audit/audit.service';
-import { findOrganization } from '../organization/places-in-use';
+import { findOrganization } from '../branches/places-in-use';
 import { admissionNumberFor, checkPattern, render } from './admission-numbers';
 import {
   GuardianDto,
@@ -133,6 +135,8 @@ export class ImportService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly guardians: GuardiansService,
+    private readonly tenant: TenantClient,
+    private readonly identity: IdentityClient,
   ) {}
 
   importStudents(organizationId: string, dto: ImportStudentsDto, actor: CurrentUser) {
@@ -149,11 +153,11 @@ export class ImportService {
         const place = { branchId: branch.id };
         assertCan(actor, 'students.student.import', place);
         assertCan(actor, 'students.student.create', place);
-        const { year } = await checkPlacement(db, organizationId, branch.id, {
+        const { year } = await checkPlacement(db, this.tenant, organizationId, branch.id, {
           academicYearId: dto.academicYearId,
           classId: section.id,
         });
-        const organization = await findOrganization(db, organizationId);
+        const organization = await findOrganization(this.tenant, organizationId);
 
         const { ready, excluded } = await this.check(db, organization, section.id, year.id, dto);
         const answer = {
@@ -278,7 +282,7 @@ export class ImportService {
         db.importRun.count({ where }),
         ClassTree.load(db, organizationId),
       ]);
-      const names = await this.namesFor(db, runs);
+      const names = await this.namesFor(db, organizationId, runs);
       return paginated(
         runs.map((run) => ({
           ...run,
@@ -320,7 +324,7 @@ export class ImportService {
             _count: { select: { guardians: true } },
           },
         }),
-        this.namesFor(db, [run]),
+        this.namesFor(db, organizationId, [run]),
       ]);
       return {
         ...run,
@@ -353,11 +357,12 @@ export class ImportService {
       checkPattern(pattern);
     }
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const before = await findOrganization(db, organizationId);
-      const organization = await db.organization.update({
-        where: { id: organizationId },
-        data: { admissionNumbering: dto.mode, admissionNoPattern: pattern },
-      });
+      const before = await findOrganization(this.tenant, organizationId);
+      const organization = await this.tenant.updateSettings(
+        organizationId,
+        { admissionNumbering: dto.mode, admissionNoPattern: pattern },
+        actor,
+      );
       await this.audit.log(db, actor, {
         action: 'update',
         entity: 'admission_numbering',
@@ -654,6 +659,7 @@ export class ImportService {
   /** Branch, year and importer names for import records. */
   private async namesFor(
     db: Db,
+    organizationId: string,
     runs: { branchId: string; academicYearId: string; importedBy: string }[],
   ) {
     const [branches, years, users] = await Promise.all([
@@ -665,17 +671,17 @@ export class ImportService {
         where: { id: { in: runs.map((r) => r.academicYearId) } },
         select: { id: true, name: true },
       }),
-      db.user.findMany({
-        where: { id: { in: runs.map((r) => r.importedBy) } },
-        select: { id: true, name: true },
-      }),
+      this.identity.userNames(
+        organizationId,
+        runs.map((r) => r.importedBy),
+      ),
     ]);
     const name = (list: { id: string; name: string }[], id: string) =>
       list.find((x) => x.id === id)?.name ?? null;
     return (run: { branchId: string; academicYearId: string; importedBy: string }) => ({
       branchName: name(branches, run.branchId),
       academicYearName: name(years, run.academicYearId),
-      importedByName: name(users, run.importedBy),
+      importedByName: users.get(run.importedBy) ?? null,
     });
   }
 }

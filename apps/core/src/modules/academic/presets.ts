@@ -14,26 +14,9 @@
  * one class of that level to its `next` class (Class 9 -> Class 10, Junior -> Senior,
  * 1st Year -> 2nd Year). The last level is always the SECTION, where students are placed.
  */
-import type { OrganizationType } from '@prisma/client';
 
-export interface Preset {
-  /** Level names, top to bottom; the organization may rename them, not add or remove. */
-  levels: string[];
-  /** Which level (1 = top) is the year of study. */
-  yearLevel: number;
-}
-
-export const PRESETS: Record<OrganizationType, Preset> = {
-  SCHOOL: { levels: ['Class', 'Section'], yearLevel: 1 },
-  INTERMEDIATE: { levels: ['Year', 'Group', 'Stream', 'Section'], yearLevel: 1 },
-  DEGREE: { levels: ['Course', 'Specialization', 'Year', 'Section'], yearLevel: 3 },
-  ENGINEERING: { levels: ['Course', 'Specialization', 'Year', 'Section'], yearLevel: 3 },
-};
-
-/** The number of levels of a type: the last one is the section. */
-export function sectionLevel(type: OrganizationType): number {
-  return PRESETS[type].levels.length;
-}
+// The levels of each type live in libs/common, because other services need them too.
+export { PRESETS, sectionLevel, type Preset } from '@app/common/organization-types';
 
 export interface BuiltInClass {
   code: string;

@@ -41,11 +41,18 @@ export default async function globalSetup() {
       stdio: 'ignore',
     });
   }
-  execSync('npx prisma db seed', { cwd, env, stdio: 'ignore' });
+  for (const database of DATABASES.filter((d) => d.seed)) {
+    execSync(`npx tsx apps/${database.service}/prisma/seed.ts`, {
+      cwd,
+      env: prismaEnv(database, env),
+      stdio: 'ignore',
+    });
+  }
 
   // The test super admin's seeded password counts as already changed (ADR-0028), so every test
   // file can log in with it. Real accounts must change a seeded password at the first login.
-  const testDb = new Client({ connectionString: env.DIRECT_DATABASE_URL });
+  const identity = DATABASES.find((d) => d.service === 'identity')!;
+  const testDb = new Client({ connectionString: prismaEnv(identity, env).DIRECT_DATABASE_URL });
   await testDb.connect();
   try {
     await testDb.query('UPDATE super_admins SET must_change_password = false');

@@ -14,9 +14,9 @@ import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse, findBranch } from '../organization/places-in-use';
+import { assertBranchInUse, findBranch } from '../branches/places-in-use';
 import { StudentLookupService } from '../students/student-lookup.service';
-import { StaffLookupService } from '../users/staff-lookup.service';
+import { IdentityClient } from '@app/common/clients/identity.client';
 import { CreateDeviceDto, DeviceUserDto, PunchesQuery, UpdateDeviceDto } from './dto/devices.dto';
 import { hashSecret, newSecret } from './device-keys';
 import { PunchesService } from './punches.service';
@@ -37,7 +37,7 @@ export class DevicesService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly students: StudentLookupService,
-    private readonly staff: StaffLookupService,
+    private readonly staff: IdentityClient,
     private readonly punches: PunchesService,
   ) {}
 
@@ -173,7 +173,7 @@ export class DevicesService {
           }
           personName = student.fullName;
         } else {
-          const people = await this.staff.atBranch(db, organizationId, dto.branchId);
+          const people = await this.staff.staffAtBranch(organizationId, dto.branchId);
           const person = people.find((p) => p.id === dto.userId);
           if (!person) throw new BadRequestException('Choose a staff member of this branch');
           personName = person.name;

@@ -19,6 +19,7 @@
  * subjectsBySection in exam-scope.ts, with its two fallbacks for half-finished set-ups).
  * Each subject may carry a "portion" note: what the exam covers ("Ch 1-4, Trigonometry").
  */
+import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ExamStatus, Prisma } from '@prisma/client';
 import type { CurrentUser } from '@app/common/current-user';
@@ -27,7 +28,7 @@ import { Db, PrismaService } from '../../prisma/prisma.service';
 import { ClassTree } from '../academic/class-tree';
 import { sectionLevel } from '../academic/presets';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse, findOrganization } from '../organization/places-in-use';
+import { assertBranchInUse, findOrganization } from '../branches/places-in-use';
 import {
   CreateExamDto,
   ExamsQuery,
@@ -89,6 +90,7 @@ export async function schemeOfExam(
  */
 export async function examContext(
   db: Db,
+  tenant: TenantClient,
   organizationId: string,
   id: string,
   actor: CurrentUser | null,
@@ -99,7 +101,7 @@ export async function examContext(
   });
   if (!exam || (actor && !mayView(actor, exam))) throw new NotFoundException('Exam not found');
   const [organization, tree, subjectRows, chapterRows, scheme] = await Promise.all([
-    findOrganization(db, organizationId),
+    findOrganization(tenant, organizationId),
     ClassTree.load(db, organizationId),
     db.subject.findMany({
       where: { organizationId, id: { in: exam.subjects.map((s) => s.subjectId) } },
@@ -139,6 +141,7 @@ export class ExamsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly tenant: TenantClient,
   ) {}
 
   /** The exams the user may see, newest first. */
@@ -189,6 +192,7 @@ export class ExamsService {
     return this.prisma.forOrganization(organizationId, async (db) => {
       const { exam, subjects, sections, sectionSubjects, tree, scheme } = await examContext(
         db,
+        this.tenant,
         organizationId,
         id,
         actor,
@@ -266,7 +270,7 @@ export class ExamsService {
       if (!node) throw new NotFoundException('That part of the structure was not found');
       const branchId = node.branchId ?? query.branchId ?? null;
       assertCan(actor, 'evaluation.exam.create', { branchId });
-      const organization = await findOrganization(db, organizationId);
+      const organization = await findOrganization(this.tenant, organizationId);
       const sections = sectionsOf(
         tree,
         { classId: query.classId, branchId },
@@ -350,7 +354,7 @@ export class ExamsService {
         dto.startsOn,
         dto.endsOn,
       );
-      const organization = await findOrganization(db, organizationId);
+      const organization = await findOrganization(this.tenant, organizationId);
       const sections = sectionsOf(
         tree,
         { classId: dto.classId, branchId },
@@ -397,7 +401,7 @@ export class ExamsService {
 
   update(organizationId: string, id: string, dto: UpdateExamDto, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const { exam } = await examContext(db, organizationId, id, actor);
+      const { exam } = await examContext(db, this.tenant, organizationId, id, actor);
       assertCan(actor, 'evaluation.exam.update', placeOfExam(exam));
       if (exam.status === 'LOCKED')
         throw new BadRequestException('The exam is locked: unlock it first');
@@ -454,7 +458,7 @@ export class ExamsService {
 
   delete(organizationId: string, id: string, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const { exam } = await examContext(db, organizationId, id, actor);
+      const { exam } = await examContext(db, this.tenant, organizationId, id, actor);
       assertCan(actor, 'evaluation.exam.delete', placeOfExam(exam));
       const marks = await db.examMark.count({ where: { examId: id } });
       if (marks > 0) {
@@ -477,7 +481,7 @@ export class ExamsService {
   /** Lock (no more marks) or unlock an exam. */
   setStatus(organizationId: string, id: string, status: ExamStatus, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const { exam } = await examContext(db, organizationId, id, actor);
+      const { exam } = await examContext(db, this.tenant, organizationId, id, actor);
       assertCan(actor, 'evaluation.exam.update', placeOfExam(exam));
       if (exam.status === status) return { id, status };
       await db.exam.update({ where: { id }, data: { status } });

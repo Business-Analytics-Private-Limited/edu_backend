@@ -20,9 +20,9 @@ import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse } from '../organization/places-in-use';
+import { assertBranchInUse } from '../branches/places-in-use';
 import { StudentLookupService } from '../students/student-lookup.service';
-import { StaffLookupService } from '../users/staff-lookup.service';
+import { IdentityClient } from '@app/common/clients/identity.client';
 import { AttendanceSettingsService } from './attendance-settings.service';
 import { CreateLeaveDto, DecideLeaveDto, LeaveQuery, PortalLeaveDto } from './dto/leave.dto';
 import { currentRecords, saveMark, saveStaffMark } from './records';
@@ -35,7 +35,7 @@ export class LeaveService {
     private readonly audit: AuditService,
     private readonly settings: AttendanceSettingsService,
     private readonly students: StudentLookupService,
-    private readonly staff: StaffLookupService,
+    private readonly staff: IdentityClient,
     private readonly events: EventEmitter2,
   ) {}
 
@@ -54,7 +54,7 @@ export class LeaveService {
           branchId: student.branchId,
         });
       }
-      const mine = (await this.staff.branchesOf(db, actor.id)).filter((b) =>
+      const mine = (await this.staff.staffBranches(actor.organizationId!, actor.id)).filter((b) =>
         can(actor, 'attendance.leave.request', { branchId: b }),
       );
       const branchId = dto.branchId ?? (mine.length === 1 ? mine[0] : undefined);

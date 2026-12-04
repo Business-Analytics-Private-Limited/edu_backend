@@ -11,6 +11,7 @@
  *
  * Any other student id gives 404, exactly as if it didn't exist.
  */
+import { TenantClient } from '@app/common/clients/tenant.client';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CurrentUser } from '@app/common/current-user';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -29,7 +30,6 @@ const STUDENT_FIELDS = {
   admissionNo: true,
   dateOfBirth: true,
   status: true,
-  organization: { select: { name: true } },
   branch: { select: { name: true } },
   enrolments: {
     orderBy: [{ enrolledOn: 'desc' as const }, { createdAt: 'desc' as const }],
@@ -43,11 +43,13 @@ function withPlacement<
   T extends {
     enrolments: { classId: string; rollNo: string | null; academicYear: { name: string } }[];
   },
->(tree: ClassTree, student: T) {
+>(tree: ClassTree, student: T, organizationName: string) {
   const { enrolments, ...rest } = student;
   const current = enrolments[0];
   return {
     ...rest,
+    // Organizations are kept by Tenant.
+    organization: { name: organizationName },
     placement: current
       ? {
           academicYear: current.academicYear.name,
@@ -65,24 +67,26 @@ export class PortalService {
     private readonly reportCards: ReportCardsService,
     private readonly attendanceReader: AttendanceReader,
     private readonly leave: LeaveService,
+    private readonly tenant: TenantClient,
   ) {}
 
   me(actor: CurrentUser) {
     return this.prisma.forOrganization(actor.organizationId!, async (db) => {
-      const [students, tree] = await Promise.all([
+      const [students, tree, organization] = await Promise.all([
         db.student.findMany({
           where: { id: { in: actor.studentIds } },
           select: STUDENT_FIELDS,
           orderBy: { fullName: 'asc' },
         }),
         ClassTree.load(db, actor.organizationId!),
+        this.tenant.organization(actor.organizationId!),
       ]);
       return {
         name: actor.name,
         kind: actor.kind,
         attendance: actor.enabledModules.includes('attendance'),
         results: actor.enabledModules.includes('evaluation'),
-        students: students.map((s) => withPlacement(tree, s)),
+        students: students.map((s) => withPlacement(tree, s, organization.name)),
       };
     });
   }
@@ -104,7 +108,12 @@ export class PortalService {
         },
       });
       if (!student) throw new NotFoundException('Student not found');
-      return withPlacement(await ClassTree.load(db, actor.organizationId!), student);
+      const organization = await this.tenant.organization(actor.organizationId!);
+      return withPlacement(
+        await ClassTree.load(db, actor.organizationId!),
+        student,
+        organization.name,
+      );
     });
   }
 

@@ -9,7 +9,7 @@
  *   await organizationGroupCodes(db, organizationId)         ["MPC", "BIPC"]
  *   groupCodeOf(tree, classId)                               "MPC" for Junior › MPC › JEE Mains
  */
-import type { Organization } from '@prisma/client';
+import type { OrganizationInfo } from '@app/common/clients/tenant.client';
 import type { Db } from '../../prisma/prisma.service';
 import type { ClassTree } from './class-tree';
 
@@ -28,7 +28,7 @@ export async function organizationGroupCodes(db: Db, organizationId: string): Pr
 /** A new branch of an Intermediate organization runs every group the organization has. */
 export async function giveBranchAllGroups(
   db: Db,
-  organization: Pick<Organization, 'id' | 'type'>,
+  organization: Pick<OrganizationInfo, 'id' | 'type'>,
   branchId: string,
 ) {
   if (organization.type !== 'INTERMEDIATE') return;

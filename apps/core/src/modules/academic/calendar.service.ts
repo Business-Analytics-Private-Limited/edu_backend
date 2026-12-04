@@ -16,7 +16,8 @@ import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, canSomewhere } from '@app/common/scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse, findBranch } from '../organization/places-in-use';
+import { assertBranchInUse, findBranch } from '../branches/places-in-use';
+import { TenantClient } from '@app/common/clients/tenant.client';
 import { CreateHolidayDto, HolidayQuery, SetWeeklyOffDto } from './dto/academic.dto';
 
 @Injectable()
@@ -24,17 +25,16 @@ export class CalendarService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly tenant: TenantClient,
   ) {}
 
-  setWeeklyOff(organizationId: string, dto: SetWeeklyOffDto, actor: CurrentUser) {
+  /** The days are kept with the organization (Tenant); the audit entry is written here. */
+  async setWeeklyOff(organizationId: string, dto: SetWeeklyOffDto, actor: CurrentUser) {
     assertCan(actor, 'academic.calendar.update', {});
     const days = [...new Set(dto.days)].sort();
+    const before = await this.tenant.organization(organizationId);
+    await this.tenant.updateSettings(organizationId, { weeklyOffDays: days }, actor);
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const before = await db.organization.findUniqueOrThrow({ where: { id: organizationId } });
-      await db.organization.update({
-        where: { id: organizationId },
-        data: { weeklyOffDays: days },
-      });
       await this.audit.log(db, actor, {
         action: 'update',
         entity: 'weekly_off_days',
@@ -57,7 +57,7 @@ export class CalendarService {
     };
     return this.prisma.forOrganization(organizationId, async (db) => {
       const [organization, holidays] = await Promise.all([
-        db.organization.findUniqueOrThrow({ where: { id: organizationId } }),
+        this.tenant.organization(organizationId),
         db.holiday.findMany({
           where: { organizationId, ...range },
           include: { branch: { select: { id: true, name: true } } },

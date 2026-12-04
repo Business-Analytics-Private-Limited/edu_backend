@@ -12,6 +12,7 @@
  *
  * Cards show what the results screen shows (computeResults), so ranks and grades always agree.
  */
+import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, canSomewhere } from '@app/common/scope';
@@ -41,6 +42,7 @@ export class ReportCardsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly files: FilesClient,
+    private readonly tenant: TenantClient,
   ) {}
 
   // --- settings ------------------------------------------------------------------------------------
@@ -145,7 +147,7 @@ export class ReportCardsService {
   /** One student's card (staff). */
   one(organizationId: string, examId: string, studentId: string, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const ctx = await examContext(db, organizationId, examId, actor);
+      const ctx = await examContext(db, this.tenant, organizationId, examId, actor);
       const cards = await this.cardsOf(db, organizationId, ctx, (p) => p.studentId === studentId);
       if (cards.length === 0) throw new NotFoundException('That student is not in this exam');
       assertCan(actor, 'evaluation.marks.view', { branchId: cards[0].branchId });
@@ -158,7 +160,7 @@ export class ReportCardsService {
     return this.prisma.forOrganization(
       organizationId,
       async (db) => {
-        const ctx = await examContext(db, organizationId, examId, actor);
+        const ctx = await examContext(db, this.tenant, organizationId, examId, actor);
         if (query.sectionId && !ctx.sections.some((s) => s.id === query.sectionId)) {
           throw new BadRequestException('That section is not part of this exam');
         }
@@ -204,7 +206,7 @@ export class ReportCardsService {
    */
   forPortal(organizationId: string, examId: string, studentId: string) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const ctx = await portalContext(db, organizationId, examId);
+      const ctx = await portalContext(db, this.tenant, organizationId, examId);
       const cards = await this.cardsOf(db, organizationId, ctx, (p) => p.studentId === studentId);
       if (cards.length === 0) throw new NotFoundException('Exam not found');
       return { pdf: await reportCardsPdf([cards[0].data]), fileName: fileName(ctx, cards[0].data) };
@@ -243,7 +245,7 @@ export class ReportCardsService {
       where: { id: examId, organizationId, status: 'LOCKED' },
     });
     if (!exam) return null;
-    const ctx = await portalContext(db, organizationId, examId);
+    const ctx = await portalContext(db, this.tenant, organizationId, examId);
     const { rows, sectionRank } = await computeResults(db, ctx);
     const r = rows.find((row) => row.studentId === studentId);
     if (!r) return null;
@@ -397,10 +399,15 @@ export class ReportCardsService {
  * The exam for the portal: no staff permission applies (the portal service checked the link to
  * the student), and only a LOCKED exam is shown.
  */
-export async function portalContext(db: Db, organizationId: string, examId: string) {
+export async function portalContext(
+  db: Db,
+  tenant: TenantClient,
+  organizationId: string,
+  examId: string,
+) {
   const exam = await db.exam.findFirst({ where: { id: examId, organizationId, status: 'LOCKED' } });
   if (!exam) throw new NotFoundException('Exam not found');
-  return examContext(db, organizationId, examId, null);
+  return examContext(db, tenant, organizationId, examId, null);
 }
 
 const sectionLabel = (ctx: ExamContext, classId: string) =>

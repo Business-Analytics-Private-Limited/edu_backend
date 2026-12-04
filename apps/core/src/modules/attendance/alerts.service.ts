@@ -10,6 +10,7 @@
  *
  * Emits "attendance.low" for each new alert, for any module that wants to react.
  */
+import { TenantClient } from '@app/common/clients/tenant.client';
 import {
   Injectable,
   Logger,
@@ -45,6 +46,7 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
     private readonly sender: AlertSender,
     private readonly events: EventEmitter2,
     private readonly config: ConfigService,
+    private readonly tenant: TenantClient,
   ) {}
 
   onModuleInit() {
@@ -106,13 +108,8 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
   /** Every organization with the Attendance module (the hourly job). */
   private async runEverywhere() {
     try {
-      const organizations = await this.prisma.forAllOrganizations((db) =>
-        db.organizationModule.findMany({
-          where: { enabled: true, module: { key: 'attendance' } },
-          select: { organizationId: true },
-        }),
-      );
-      for (const { organizationId } of organizations) {
+      const organizationIds = await this.tenant.organizationIds({ module: 'attendance' });
+      for (const organizationId of organizationIds) {
         await this.run(organizationId, null, null);
       }
     } catch (error) {

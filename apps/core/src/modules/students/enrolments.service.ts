@@ -10,6 +10,7 @@
  * Rules: "students.student.update" at the student's branch; a roll number is unique in a
  * section in a year.
  */
+import { TenantClient } from '@app/common/clients/tenant.client';
 import {
   BadRequestException,
   ConflictException,
@@ -28,6 +29,7 @@ export class EnrolmentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly tenant: TenantClient,
   ) {}
 
   enrol(organizationId: string, studentId: string, dto: EnrolmentDto, actor: CurrentUser) {
@@ -43,7 +45,13 @@ export class EnrolmentsService {
           'The student already has a current section; change their section instead',
         );
       }
-      const { year, section } = await checkPlacement(db, organizationId, student.branchId, dto);
+      const { year, section } = await checkPlacement(
+        db,
+        this.tenant,
+        organizationId,
+        student.branchId,
+        dto,
+      );
       await assertRollFree(db, year.id, section.id, dto.rollNo);
       // From today, but never before the year starts.
       const today = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);

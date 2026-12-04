@@ -12,11 +12,15 @@ import { createApp as createGateway } from '../apps/gateway/src/app';
 import { createApp as createAudit } from '../apps/audit/src/app';
 import { createApp as createCore } from '../apps/core/src/app';
 import { createApp as createFiles } from '../apps/files/src/app';
+import { createApp as createIdentity } from '../apps/identity/src/app';
+import { createApp as createTenant } from '../apps/tenant/src/app';
 
 type AppFactory = (options: { logger?: false }) => Promise<INestApplication>;
 
 const factories: Record<string, AppFactory> = {
   core: createCore,
+  tenant: createTenant,
+  identity: createIdentity,
   files: createFiles,
   audit: createAudit,
 };
@@ -26,13 +30,17 @@ const running = new Map<ServiceName, INestApplication>();
 /** Starts every service and the gateway; returns the gateway. */
 export async function startPlatform(): Promise<INestApplication> {
   for (const info of SERVICES) {
-    const app = await factories[info.name]({ logger: false });
+    const app = await factories[info.name]({ logger: process.env.E2E_LOG ? undefined : false } as {
+      logger?: false;
+    });
     await app.listen(0, '127.0.0.1');
     const { port } = app.getHttpServer().address() as AddressInfo;
     process.env[info.urlSetting] = `http://127.0.0.1:${port}`;
     running.set(info.name, app);
   }
-  const gateway = await createGateway({ logger: false });
+  const gateway = await createGateway({ logger: process.env.E2E_LOG ? undefined : false } as {
+    logger?: false;
+  });
   await gateway.init();
 
   // Closing the gateway (afterAll in every test file) stops the services too.

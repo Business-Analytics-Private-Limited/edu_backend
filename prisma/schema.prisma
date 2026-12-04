@@ -28,65 +28,6 @@ datasource db {
 // SUPER ADMIN SIDE: EduPlatform staff who manage all organizations.
 // -------------------------------------------------------------------------------------------------
 
-/// People at EduPlatform who use the super admin console. Not part of any organization.
-model SuperAdmin {
-  id                 String    @id @default(uuid(7)) @db.Uuid
-  name               String
-  email              String    @unique
-  passwordHash       String    @map("password_hash")
-  isActive           Boolean   @default(true) @map("is_active")
-  /// A password chosen by someone else (the seed): it must be changed at the next login.
-  mustChangePassword Boolean   @default(true) @map("must_change_password")
-  /// Failed logins in a row; at 5 the account is locked for 15 minutes (ADR-0028).
-  failedLogins       Int       @default(0) @map("failed_logins")
-  lockedUntil        DateTime? @map("locked_until") @db.Timestamptz
-  /// Two-step login: the authenticator app's secret, ENCRYPTED (src/common/secret-box.ts).
-  totpSecret         String?   @map("totp_secret")
-  totpEnabled        Boolean   @default(false) @map("totp_enabled")
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
-
-  sessions LoginSession[]
-
-  @@map("super_admins")
-}
-
-/// The modules an organization can be given (Students, Attendance, ...). Filled by prisma/seed.ts.
-model Module {
-  key         String   @id // e.g. "students"
-  name        String
-  description String
-  /// Modules that must be switched on first, e.g. attendance needs ["academic", "students"].
-  dependsOn   String[] @map("depends_on")
-  sortOrder   Int      @default(0) @map("sort_order")
-
-  organizations OrganizationModule[]
-
-  @@map("modules")
-}
-
-/// The PREDEFINED ROLES (Director, Principal, ...), managed by the super admin. Every
-/// organization gets a copy of each (Role.templateKey), which it may customize (ADR-0029).
-/// The built-in ones come from src/modules/roles/predefined-roles.ts when the app starts; the
-/// super admin can create more (ADR-0030).
-model RoleTemplate {
-  key         String   @id // e.g. "principal"
-  name        String
-  description String
-  permissions String[]
-  /// false for Parent and Student: those logins come from a student's record, not the Users page.
-  assignable  Boolean  @default(true)
-  /// true = comes with EduPlatform (predefined-roles.ts) and can't be deleted; false = created
-  /// by the super admin in the console.
-  builtIn     Boolean  @default(true) @map("built_in")
-  sortOrder   Int      @default(0) @map("sort_order")
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
-
-  roles Role[]
-
-  @@map("role_templates")
-}
-
 // -------------------------------------------------------------------------------------------------
 // TENANTS: an organization (a school group, a college society, ...) and everything it owns.
 // Every table below has organization_id, and row security keeps organizations apart.
@@ -112,97 +53,6 @@ enum AdmissionNumbering {
   MANUAL // typed in the admission form / the import sheet; required
 }
 
-/// A customer of EduPlatform: one organization = one tenant, with one or more branches.
-model Organization {
-  id                 String             @id @default(uuid(7)) @db.Uuid
-  name               String
-  /// Short unique name, e.g. "sri-vidya". Lowercase letters, digits and dashes.
-  slug               String             @unique
-  /// Short code, e.g. "SVJC": used in admission numbers ({CODE}).
-  code               String
-  type               OrganizationType
-  contactName        String?            @map("contact_name")
-  contactEmail       String?            @map("contact_email")
-  contactPhone       String?            @map("contact_phone")
-  status             OrganizationStatus @default(ACTIVE)
-  /// The names of the academic structure's levels, top to bottom (the number is fixed by the type;
-  /// the organization may rename them), e.g. ["Year", "Group", "Stream", "Section"].
-  levelNames         String[]           @map("level_names")
-  /// Days without classes every week: 0 = Sunday ... 6 = Saturday.
-  weeklyOffDays      Int[]              @default([0]) @map("weekly_off_days")
-  /// Decides what "today" is (attendance), e.g. "Asia/Kolkata".
-  timeZone           String             @default("Asia/Kolkata") @map("time_zone")
-  admissionNumbering AdmissionNumbering @default(MANUAL) @map("admission_numbering")
-  /// For AUTOMATIC numbering, e.g. "{CODE}{YY}{SEQ:4}" -> "SVJC260001".
-  admissionNoPattern String?            @map("admission_no_pattern")
-  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
-
-  modules   OrganizationModule[]
-  branches  Branch[]
-  roles     Role[]
-  users     User[]
-  userRoles UserRole[]
-
-  academicYears AcademicYear[]
-  classes       Class[]
-  subjects      Subject[]
-  classSubjects ClassSubject[]
-  holidays      Holiday[]
-
-  students           Student[]
-  studentStatuses    StudentStatusChange[]
-  promotionRuns      PromotionRun[]
-  importRuns         ImportRun[]
-  branchGroups       BranchGroup[]
-  attendanceRecords  AttendanceRecord[]
-  documentTypes      DocumentType[]
-  studentDocuments   StudentDocument[]
-  admissionSequences AdmissionSequence[]
-  guardians          Guardian[]
-  studentGuardians   StudentGuardian[]
-  enrolments         Enrolment[]
-
-  examTypes    ExamType[]
-  exams        Exam[]
-  examSubjects ExamSubject[]
-  examMarks    ExamMark[]
-  marksUploads MarksUpload[]
-
-  chapters           Chapter[]
-  gradingSchemes     GradingScheme[]
-  gradingBands       GradingBand[]
-  reportCardSettings ReportCardSettings?
-
-  attendanceSettings     AttendanceSettings[]
-  attendancePeriods      AttendancePeriod[]
-  attendanceWorkingDays  AttendanceWorkingDay[]
-  attendanceStaffRecords AttendanceStaffRecord[]
-  attendanceLeave        AttendanceLeaveRequest[]
-  attendanceImportRuns   AttendanceImportRun[]
-  attendanceShifts       AttendanceShift[]
-  attendanceDevices      AttendanceDevice[]
-  attendanceDeviceUsers  AttendanceDeviceUser[]
-  attendancePunches      AttendancePunch[]
-  attendanceAlerts       AttendanceAlert[]
-
-  @@map("organizations")
-}
-
-/// Which modules the super admin switched on for an organization.
-model OrganizationModule {
-  organizationId String   @map("organization_id") @db.Uuid
-  moduleKey      String   @map("module_key")
-  enabled        Boolean  @default(true)
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
-
-  organization Organization @relation(fields: [organizationId], references: [id])
-  module       Module       @relation(fields: [moduleKey], references: [key])
-
-  @@id([organizationId, moduleKey])
-  @@map("organization_modules")
-}
-
 /// Whether a branch is in use (ADR-0026). An INACTIVE branch keeps its records, which can still
 /// be read, but nothing new happens there; it is never deleted while it has data.
 enum PlaceStatus {
@@ -222,13 +72,11 @@ model Branch {
   createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization  @relation(fields: [organizationId], references: [id])
-  userRoles    UserRole[]
-  classes      Class[]
-  holidays     Holiday[]
-  students     Student[]
-  enrolments   Enrolment[]
-  groups       BranchGroup[]
+  classes    Class[]
+  holidays   Holiday[]
+  students   Student[]
+  enrolments Enrolment[]
+  groups     BranchGroup[]
 
   @@unique([organizationId, code])
   @@map("branches")
@@ -244,38 +92,11 @@ model BranchGroup {
   groupCode      String   @map("group_code")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  branch       Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
   @@unique([branchId, groupCode])
   @@index([organizationId])
   @@map("branch_groups")
-}
-
-/// A set of permissions, e.g. "Organization admin" or "Teacher". Each organization has its own.
-model Role {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
-  name           String
-  description    String?
-  /// Permission keys, e.g. ["access.user.view", "students.student.create"].
-  /// The full list is in src/modules/roles/permissions.ts.
-  permissions    String[]
-  /// Set for a predefined role (copy of a RoleTemplate); empty for the organization's own roles.
-  templateKey    String?  @map("template_key")
-  /// The organization changed this predefined role's permissions (ADR-0029): the super admin's
-  /// changes no longer overwrite them, until it is reset to EduPlatform's version.
-  customized     Boolean  @default(false)
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
-
-  organization Organization  @relation(fields: [organizationId], references: [id])
-  template     RoleTemplate? @relation(fields: [templateKey], references: [key], onDelete: Restrict)
-  users        UserRole[]
-
-  @@unique([organizationId, name])
-  @@unique([organizationId, templateKey])
-  @@map("roles")
 }
 
 /// STAFF works in the web app with roles; PARENT and STUDENT use the portal and only see the
@@ -289,63 +110,6 @@ enum UserKind {
 enum UserStatus {
   ACTIVE
   INACTIVE // can't log in
-}
-
-/// A person who logs in to an organization: admins, office staff, teachers.
-model User {
-  id                 String     @id @default(uuid(7)) @db.Uuid
-  organizationId     String     @map("organization_id") @db.Uuid
-  name               String
-  /// Login email, unique across EduPlatform.
-  email              String     @unique
-  passwordHash       String     @map("password_hash")
-  status             UserStatus @default(ACTIVE)
-  kind               UserKind   @default(STAFF)
-  /// A parent's login: the guardian record (they see all of that guardian's children).
-  guardianId         String?    @unique @map("guardian_id") @db.Uuid
-  /// A student's login: their own record.
-  studentId          String?    @unique @map("student_id") @db.Uuid
-  lastLoginAt        DateTime?  @map("last_login_at") @db.Timestamptz
-  /// A temporary password from an admin: it must be changed at the next login (ADR-0028).
-  mustChangePassword Boolean    @default(true) @map("must_change_password")
-  /// Failed logins in a row; at 5 the account is locked for 15 minutes.
-  failedLogins       Int        @default(0) @map("failed_logins")
-  lockedUntil        DateTime?  @map("locked_until") @db.Timestamptz
-  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz
-
-  organization Organization   @relation(fields: [organizationId], references: [id])
-  roles        UserRole[]
-  sessions     LoginSession[]
-  guardian     Guardian?      @relation(fields: [guardianId], references: [id], onDelete: Cascade)
-  student      Student?       @relation(fields: [studentId], references: [id], onDelete: Cascade)
-
-  @@index([organizationId])
-  @@map("users")
-}
-
-/// Which roles a user has, and WHERE each one applies (a "role assignment", ADR-0030):
-///   no branch  -> the whole organization
-///   branchId   -> one branch only
-/// A user can have several, e.g. Principal AND Branch admin at KPHB, Senior faculty at two
-/// branches. They may do what each role allows, in that role's place.
-model UserRole {
-  id             String  @id @default(uuid(7)) @db.Uuid
-  userId         String  @map("user_id") @db.Uuid
-  roleId         String  @map("role_id") @db.Uuid
-  organizationId String  @map("organization_id") @db.Uuid
-  branchId       String? @map("branch_id") @db.Uuid
-
-  user         User         @relation(fields: [userId], references: [id])
-  role         Role         @relation(fields: [roleId], references: [id])
-  organization Organization @relation(fields: [organizationId], references: [id])
-  branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: Restrict)
-
-  @@index([userId])
-  @@index([roleId])
-  @@index([organizationId])
-  @@index([branchId])
-  @@map("user_roles")
 }
 
 /// Who changed what, and when. Written by AuditService for every create, update and delete.
@@ -389,8 +153,7 @@ model AcademicYear {
   createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  enrolments   Enrolment[]
+  enrolments Enrolment[]
 
   @@unique([organizationId, name])
   @@map("academic_years")
@@ -428,14 +191,13 @@ model Class {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization   @relation(fields: [organizationId], references: [id])
-  branch       Branch?        @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  parent       Class?         @relation("ClassTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children     Class[]        @relation("ClassTree")
-  next         Class?         @relation("Progression", fields: [nextClassId], references: [id], onDelete: SetNull)
-  previous     Class[]        @relation("Progression")
-  subjects     ClassSubject[]
-  enrolments   Enrolment[]
+  branch     Branch?        @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  parent     Class?         @relation("ClassTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children   Class[]        @relation("ClassTree")
+  next       Class?         @relation("Progression", fields: [nextClassId], references: [id], onDelete: SetNull)
+  previous   Class[]        @relation("Progression")
+  subjects   ClassSubject[]
+  enrolments Enrolment[]
 
   @@index([organizationId])
   @@index([branchId])
@@ -453,9 +215,8 @@ model Subject {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization   @relation(fields: [organizationId], references: [id])
-  classes      ClassSubject[]
-  chapters     Chapter[]
+  classes  ClassSubject[]
+  chapters Chapter[]
 
   @@unique([organizationId, code])
   @@map("subjects")
@@ -472,8 +233,7 @@ model Chapter {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
 
   @@unique([subjectId, name])
   @@index([organizationId, subjectId])
@@ -489,9 +249,8 @@ model ClassSubject {
   subjectId      String   @map("subject_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  class        Class        @relation(fields: [classId], references: [id], onDelete: Restrict)
-  subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  class   Class   @relation(fields: [classId], references: [id], onDelete: Restrict)
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Restrict)
 
   @@unique([classId, subjectId])
   @@index([organizationId])
@@ -511,8 +270,7 @@ model Holiday {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: Restrict)
 
   @@index([organizationId, startsOn])
   @@map("holidays")
@@ -606,13 +364,11 @@ model Student {
   createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization  Organization          @relation(fields: [organizationId], references: [id])
   branch        Branch                @relation(fields: [branchId], references: [id])
   importRun     ImportRun?            @relation(fields: [importRunId], references: [id])
   statusChanges StudentStatusChange[]
   guardians     StudentGuardian[]
   enrolments    Enrolment[]
-  login         User?
   documents     StudentDocument[]
 
   @@unique([organizationId, admissionNo])
@@ -673,8 +429,7 @@ model ImportRun {
   importedBy     String   @map("imported_by") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  students     Student[]
+  students Student[]
 
   @@unique([organizationId, number])
   @@index([branchId, createdAt])
@@ -695,8 +450,7 @@ model StudentStatusChange {
   changedBy      String         @map("changed_by") @db.Uuid
   changedAt      DateTime       @default(now()) @map("changed_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([studentId])
@@ -715,9 +469,7 @@ model Guardian {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization      @relation(fields: [organizationId], references: [id])
-  students     StudentGuardian[]
-  login        User?
+  students StudentGuardian[]
 
   @@index([organizationId])
   @@index([organizationId, phone])
@@ -740,9 +492,8 @@ model StudentGuardian {
   relation       GuardianRelation
   isPrimary      Boolean          @default(false) @map("is_primary")
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  guardian     Guardian     @relation(fields: [guardianId], references: [id], onDelete: Restrict)
+  student  Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  guardian Guardian @relation(fields: [guardianId], references: [id], onDelete: Restrict)
 
   @@unique([studentId, guardianId])
   @@index([organizationId])
@@ -779,7 +530,6 @@ model Enrolment {
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
   student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
   academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
   branch       Branch       @relation(fields: [branchId], references: [id])
@@ -800,8 +550,6 @@ model AdmissionSequence {
   period         String
   nextValue      Int    @default(1) @map("next_value")
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-
   @@id([organizationId, scope, period])
   @@map("admission_sequences")
 }
@@ -821,8 +569,6 @@ model PromotionRun {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
   undoneAt       DateTime? @map("undone_at") @db.Timestamptz
   undoneBy       String?   @map("undone_by") @db.Uuid
-
-  organization Organization @relation(fields: [organizationId], references: [id])
 
   @@index([organizationId])
   @@index([branchId, createdAt])
@@ -868,8 +614,6 @@ model AttendanceRecord {
   markedBy         String           @map("marked_by") @db.Uuid
   markedByName     String           @map("marked_by_name")
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
-
-  organization Organization @relation(fields: [organizationId], references: [id])
 
   @@index([organizationId])
   @@index([classId, date])
@@ -965,8 +709,6 @@ model AttendanceSettings {
   createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime                 @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-
   @@index([organizationId])
   @@map("attendance_settings")
 }
@@ -983,8 +725,6 @@ model AttendancePeriod {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-
   @@unique([branchId, number])
   @@index([organizationId])
   @@map("attendance_periods")
@@ -1000,8 +740,6 @@ model AttendanceWorkingDay {
   working        Boolean
   note           String
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  organization Organization @relation(fields: [organizationId], references: [id])
 
   @@unique([branchId, date])
   @@index([organizationId])
@@ -1026,8 +764,6 @@ model AttendanceStaffRecord {
   markedBy         String           @map("marked_by") @db.Uuid
   markedByName     String           @map("marked_by_name")
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
-
-  organization Organization @relation(fields: [organizationId], references: [id])
 
   @@index([organizationId])
   @@index([branchId, date])
@@ -1058,8 +794,6 @@ model AttendanceLeaveRequest {
   createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-
   @@index([organizationId, status])
   @@index([studentId])
   @@index([userId])
@@ -1080,8 +814,6 @@ model AttendanceImportRun {
   createdBy      String   @map("created_by") @db.Uuid
   createdByName  String   @map("created_by_name")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  organization Organization @relation(fields: [organizationId], references: [id])
 
   @@unique([organizationId, number])
   @@map("attendance_import_runs")
@@ -1109,8 +841,6 @@ model AttendanceShift {
   createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt           DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-
   @@unique([branchId, name])
   @@index([organizationId])
   @@map("attendance_shifts")
@@ -1132,8 +862,6 @@ model AttendanceDevice {
   createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime                 @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-
   @@index([organizationId])
   @@map("attendance_devices")
 }
@@ -1149,8 +877,6 @@ model AttendanceDeviceUser {
   userId         String?          @map("user_id") @db.Uuid
   personName     String           @map("person_name")
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
-
-  organization Organization @relation(fields: [organizationId], references: [id])
 
   @@unique([branchId, deviceUserId])
   @@index([organizationId])
@@ -1169,8 +895,6 @@ model AttendancePunch {
   receivedAt     DateTime   @default(now()) @map("received_at") @db.Timestamptz
   state          PunchState
   note           String?
-
-  organization Organization @relation(fields: [organizationId], references: [id])
 
   @@unique([deviceId, deviceUserId, punchedAt])
   @@index([organizationId])
@@ -1195,8 +919,6 @@ model AttendanceAlert {
   status         AttendanceAlertStatus
   createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-
   @@unique([studentId, channel, month])
   @@index([organizationId, createdAt])
   @@map("attendance_alerts")
@@ -1219,8 +941,7 @@ model DocumentType {
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization      @relation(fields: [organizationId], references: [id])
-  documents    StudentDocument[]
+  documents StudentDocument[]
 
   @@unique([organizationId, name])
   @@map("document_types")
@@ -1254,34 +975,12 @@ model StudentDocument {
   verifiedAt     DateTime?      @map("verified_at") @db.Timestamptz
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
   student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
   documentType DocumentType @relation(fields: [documentTypeId], references: [id], onDelete: Restrict)
 
   @@index([organizationId])
   @@index([studentId])
   @@map("student_documents")
-}
-
-/// One login (ADR-0028). The token carries the session's id and is only accepted while the
-/// session hasn't ended or expired: logging out ends it at once. Platform table (no row security):
-/// it is only ever read by its id, from a signed token.
-model LoginSession {
-  id           String    @id @default(uuid(7)) @db.Uuid
-  superAdminId String?   @map("super_admin_id") @db.Uuid
-  userId       String?   @map("user_id") @db.Uuid
-  /// The address the login came from.
-  ip           String?
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  expiresAt    DateTime  @map("expires_at") @db.Timestamptz
-  endedAt      DateTime? @map("ended_at") @db.Timestamptz
-
-  superAdmin SuperAdmin? @relation(fields: [superAdminId], references: [id], onDelete: Cascade)
-  user       User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([superAdminId])
-  @@index([userId])
-  @@map("login_sessions")
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -1316,8 +1015,7 @@ model ExamType {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  exams        Exam[]
+  exams Exam[]
 
   @@unique([organizationId, name])
   @@unique([organizationId, code])
@@ -1345,7 +1043,6 @@ model Exam {
   createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization  Organization   @relation(fields: [organizationId], references: [id])
   examType      ExamType       @relation(fields: [examTypeId], references: [id])
   gradingScheme GradingScheme? @relation(fields: [gradingSchemeId], references: [id])
   subjects      ExamSubject[]
@@ -1373,9 +1070,8 @@ model ExamSubject {
   chapterIds     String[]  @default([]) @map("chapter_ids") @db.Uuid
   sortOrder      Int       @default(0) @map("sort_order")
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  exam         Exam         @relation(fields: [examId], references: [id], onDelete: Cascade)
-  marks        ExamMark[]
+  exam  Exam       @relation(fields: [examId], references: [id], onDelete: Cascade)
+  marks ExamMark[]
 
   @@unique([examId, subjectId])
   @@map("exam_subjects")
@@ -1398,9 +1094,8 @@ model ExamMark {
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  exam         Exam         @relation(fields: [examId], references: [id], onDelete: Cascade)
-  examSubject  ExamSubject  @relation(fields: [examSubjectId], references: [id], onDelete: Cascade)
+  exam        Exam        @relation(fields: [examId], references: [id], onDelete: Cascade)
+  examSubject ExamSubject @relation(fields: [examSubjectId], references: [id], onDelete: Cascade)
 
   @@unique([examSubjectId, studentId])
   @@index([examId, classId])
@@ -1424,8 +1119,7 @@ model MarksUpload {
   uploadedBy     String   @map("uploaded_by") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  exam         Exam         @relation(fields: [examId], references: [id], onDelete: Cascade)
+  exam Exam @relation(fields: [examId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, number])
   @@index([examId, createdAt])
@@ -1446,9 +1140,8 @@ model GradingScheme {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization  @relation(fields: [organizationId], references: [id])
-  bands        GradingBand[]
-  exams        Exam[]
+  bands GradingBand[]
+  exams Exam[]
 
   @@unique([organizationId, name])
   @@map("grading_schemes")
@@ -1466,7 +1159,6 @@ model GradingBand {
   /// Optional words for the report card ("Outstanding").
   remark          String?  @db.VarChar(60)
 
-  organization  Organization  @relation(fields: [organizationId], references: [id])
   gradingScheme GradingScheme @relation(fields: [gradingSchemeId], references: [id], onDelete: Cascade)
 
   @@unique([gradingSchemeId, grade])
@@ -1486,8 +1178,6 @@ model ReportCardSettings {
   /// Plain id of the logo in stored_files (Files module); PNG or JPG.
   logoFileId      String?  @map("logo_file_id") @db.Uuid
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
-
-  organization Organization @relation(fields: [organizationId], references: [id])
 
   @@map("report_card_settings")
 }

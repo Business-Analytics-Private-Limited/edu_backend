@@ -16,20 +16,17 @@ import { ConfigModule } from '@nestjs/config';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { SERVICE_GUARDS } from '@app/common/guards/service-guards';
+import { ClientsModule } from '@app/common/clients/clients.module';
 import { EventsModule } from '@app/common/events/events.module';
 import { RequestLoggerMiddleware } from '@app/common/middleware/request-logger.middleware';
 import { AcademicModule } from './modules/academic/academic.module';
+import { BranchesModule } from './modules/branches/branches.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
-import { AuditModule } from './modules/audit/audit.module';
-import { AuthModule } from './modules/auth/auth.module';
+import { AuditModule } from '@app/common/audit/audit.module';
 import { EvaluationModule } from './modules/evaluation/evaluation.module';
 import { HealthModule } from './modules/health/health.module';
-import { OrganizationModule } from './modules/organization/organization.module';
 import { PortalModule } from './modules/portal/portal.module';
-import { RolesModule } from './modules/roles/roles.module';
 import { StudentsModule } from './modules/students/students.module';
-import { SuperAdminModule } from './modules/super-admin/super-admin.module';
-import { UsersModule } from './modules/users/users.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PrismaService } from './prisma/prisma.service';
 
@@ -44,20 +41,17 @@ import { PrismaService } from './prisma/prisma.service';
     PrismaModule,
     // Sends core's events (audit entries, …) to other services through the outbox (ADR-0040).
     EventsModule.forService(PrismaService),
+    ClientsModule,
     AuditModule,
 
     // Features
     HealthModule,
-    AuthModule,
-    SuperAdminModule, // the super admin area
-    OrganizationModule, // the tenant admin area
-    UsersModule,
+    BranchesModule,
     AcademicModule,
     StudentsModule,
     AttendanceModule,
     EvaluationModule,
     PortalModule,
-    RolesModule,
   ],
   providers: [
     // Guards run before every endpoint, in this order (libs/common/src/guards/service-guards.ts).

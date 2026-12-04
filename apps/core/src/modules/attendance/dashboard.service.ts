@@ -14,13 +14,14 @@
  * their branches. Parents and students see theirs in the portal (AttendanceReader). The super
  * admin's cross-organization overview is at the end (counts only, no names).
  */
+import { TenantClient } from '@app/common/clients/tenant.client';
 import { Injectable } from '@nestjs/common';
 import type { CurrentUser } from '@app/common/current-user';
 import { canSomewhere, Reach, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AcademicLookupService } from '../academic/academic-lookup.service';
 import { StudentLookupService } from '../students/student-lookup.service';
-import { StaffLookupService } from '../users/staff-lookup.service';
+import { IdentityClient } from '@app/common/clients/identity.client';
 import { emptyCounts, percentage } from './attendance-rules';
 import { AttendanceSettingsService } from './attendance-settings.service';
 import { ONLINE_MINUTES } from './devices.service';
@@ -39,9 +40,10 @@ export class DashboardService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly academic: AcademicLookupService,
-    private readonly staff: StaffLookupService,
+    private readonly staff: IdentityClient,
     private readonly students: StudentLookupService,
     private readonly settings: AttendanceSettingsService,
+    private readonly tenant: TenantClient,
   ) {}
 
   forUser(actor: CurrentUser) {
@@ -195,7 +197,7 @@ export class DashboardService {
     });
     return Promise.all(
       branches.map(async (b) => {
-        const people = await this.staff.atBranch(db, organizationId, b.id);
+        const people = await this.staff.staffAtBranch(organizationId, b.id);
         const counts = emptyCounts();
         for (const r of records.filter((r) => r.branchId === b.id)) counts[r.status]++;
         const marked = Object.values(counts).reduce((a, c) => a + c, 0);
@@ -263,23 +265,24 @@ export class DashboardService {
   /** Counts per organization, never names of students or staff. */
   overview() {
     return this.prisma.forAllOrganizations(async (db) => {
-      const organizations = await db.organization.findMany({
-        select: {
-          id: true,
-          name: true,
-          type: true,
-          status: true,
-          timeZone: true,
-          modules: { where: { enabled: true }, select: { module: { select: { key: true } } } },
-          _count: { select: { branches: true } },
-        },
-        orderBy: { name: 'asc' },
+      // Organizations are kept by Tenant; their branches are here.
+      const ids = await this.tenant.organizationIds();
+      const found = await Promise.all(ids.map((id) => this.tenant.organization(id)));
+      const branchCounts = await db.branch.groupBy({
+        by: ['organizationId'],
+        _count: { _all: true },
       });
+      const organizations = found
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((o) => ({
+          ...o,
+          branches: branchCounts.find((c) => c.organizationId === o.id)?._count._all ?? 0,
+        }));
       const since = new Date(Date.now() - ONLINE_MINUTES * 60_000);
       const monthAgo = new Date(Date.now() - 30 * 86_400_000);
       const rows = await Promise.all(
         organizations.map(async (o) => {
-          const enabled = o.modules.some((m) => m.module.key === 'attendance');
+          const enabled = o.enabledModules.includes('attendance');
           const date = parseDay(todayIn(o.timeZone))!;
           if (!enabled) {
             return {
@@ -288,7 +291,7 @@ export class DashboardService {
               type: o.type,
               status: o.status,
               enabled,
-              branches: o._count.branches,
+              branches: o.branches,
             };
           }
           const [
@@ -341,7 +344,7 @@ export class DashboardService {
             type: o.type,
             status: o.status,
             enabled,
-            branches: o._count.branches,
+            branches: o.branches,
             today: isoDay(date),
             studentsMarked: Object.values(counts).reduce((a, b) => a + b, 0),
             sectionsMarked: sectionsMarked.length,

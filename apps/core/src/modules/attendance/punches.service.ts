@@ -18,6 +18,7 @@
  *   - punches on a non-working day, a locked day, or for a student not in a section that day are
  *     kept as IGNORED with the reason.
  */
+import { TenantClient } from '@app/common/clients/tenant.client';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import type { AttendanceDevice, AttendanceDeviceUser } from '@prisma/client';
 import { timingSafeEqual } from 'crypto';
@@ -27,7 +28,7 @@ import { StudentLookupService } from '../students/student-lookup.service';
 import { atLocalTime, localDay, mergeWins, statusFromPunches } from './attendance-rules';
 import { AttendanceSettingsService, EffectiveSettings } from './attendance-settings.service';
 import { hashSecret } from './device-keys';
-import { findOrganization } from '../organization/places-in-use';
+import { findOrganization } from '../branches/places-in-use';
 import { currentRecords, saveMark, saveStaffMark } from './records';
 import { addDays, daysBefore, parseDay, todayIn } from './working-days';
 
@@ -51,6 +52,7 @@ export class PunchesService {
     private readonly audit: AuditService,
     private readonly settings: AttendanceSettingsService,
     private readonly students: StudentLookupService,
+    private readonly tenant: TenantClient,
   ) {}
 
   // --- Device login --------------------------------------------------------------------------------
@@ -100,9 +102,7 @@ export class PunchesService {
 
   /** An "iclock" device's ATTLOG upload (times in the organization's time zone). */
   async receiveIclock(device: AttendanceDevice, body: string): Promise<PunchSummary> {
-    const { timeZone } = await this.prisma.forOrganization(device.organizationId, (db) =>
-      findOrganization(db, device.organizationId),
-    );
+    const { timeZone } = await findOrganization(this.tenant, device.organizationId);
     const punches = readIclockLines(body, timeZone);
     if (punches.length === 0) {
       await this.seen(device);

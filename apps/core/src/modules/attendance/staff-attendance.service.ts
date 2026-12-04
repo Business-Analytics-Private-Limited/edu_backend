@@ -8,15 +8,15 @@
  *                                      day; a locked day needs attendance.record.unlock)
  *
  * The status of a check-in comes from the branch's staff shift (Late after start + grace, ...).
- * Staff are read through the Users module's StaffLookupService.
+ * Staff are read through the Identity service (IdentityClient).
  */
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse, findBranch } from '../organization/places-in-use';
-import { StaffLookupService } from '../users/staff-lookup.service';
+import { assertBranchInUse, findBranch } from '../branches/places-in-use';
+import { IdentityClient } from '@app/common/clients/identity.client';
 import { atLocalTime, statusFromPunches, timeOf } from './attendance-rules';
 import { AttendanceSettingsService } from './attendance-settings.service';
 import { CheckInDto, MarkStaffDto, StaffDayQuery } from './dto/staff.dto';
@@ -28,7 +28,7 @@ export class StaffAttendanceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly staff: StaffLookupService,
+    private readonly staff: IdentityClient,
     private readonly settings: AttendanceSettingsService,
   ) {}
 
@@ -164,7 +164,7 @@ export class StaffAttendanceService {
       const date = this.parse(query.date);
       const settings = await this.settings.effective(db, organizationId, branch.id);
       const [people, records, working] = await Promise.all([
-        this.staff.atBranch(db, organizationId, branch.id),
+        this.staff.staffAtBranch(organizationId, branch.id),
         db.attendanceStaffRecord.findMany({
           where: { branchId: branch.id, date, isCurrent: true },
         }),
@@ -213,7 +213,7 @@ export class StaffAttendanceService {
         if (!dto.reason?.trim())
           throw new BadRequestException('Give a reason for changing a locked day');
       }
-      const people = await this.staff.atBranch(db, organizationId, branch.id);
+      const people = await this.staff.staffAtBranch(organizationId, branch.id);
       const unknown = dto.entries.filter((e) => !people.some((p) => p.id === e.userId));
       if (unknown.length) {
         throw new BadRequestException(`${unknown.length} person(s) don't work at this branch`);
@@ -267,7 +267,7 @@ export class StaffAttendanceService {
 
   /** Branches where the user may check in: their branch roles with attendance.staff.self. */
   private async myBranches(db: Db, actor: CurrentUser): Promise<string[]> {
-    const own = await this.staff.branchesOf(db, actor.id);
+    const own = await this.staff.staffBranches(actor.organizationId!, actor.id);
     if (actor.grants.some((g) => !g.branchId && g.permissions.includes('attendance.staff.self'))) {
       const all = await db.branch.findMany({
         where: { organizationId: actor.organizationId!, status: 'ACTIVE' },

@@ -30,7 +30,7 @@ import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AcademicLookupService } from '../academic/academic-lookup.service';
 import type { ClassTree } from '../academic/class-tree';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse, findBranch } from '../organization/places-in-use';
+import { assertBranchInUse, findBranch } from '../branches/places-in-use';
 import { StudentLookupService } from '../students/student-lookup.service';
 import { emptyCounts, percentage } from './attendance-rules';
 import { AttendanceSettingsService, EffectiveSettings } from './attendance-settings.service';

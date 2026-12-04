@@ -18,9 +18,9 @@ import type { CurrentUser } from '@app/common/current-user';
 import { assertCan } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AcademicLookupService } from '../academic/academic-lookup.service';
-import { findBranch } from '../organization/places-in-use';
+import { findBranch } from '../branches/places-in-use';
 import { StudentLookupService } from '../students/student-lookup.service';
-import { StaffLookupService } from '../users/staff-lookup.service';
+import { IdentityClient } from '@app/common/clients/identity.client';
 import { Counts, emptyCounts, percentage, SHORT } from './attendance-rules';
 import { AttendanceSettingsService } from './attendance-settings.service';
 import { ReportKind, ReportQuery } from './dto/reports.dto';
@@ -67,7 +67,7 @@ export class ReportsService {
     private readonly prisma: PrismaService,
     private readonly academic: AcademicLookupService,
     private readonly students: StudentLookupService,
-    private readonly staff: StaffLookupService,
+    private readonly staff: IdentityClient,
     private readonly settings: AttendanceSettingsService,
   ) {}
 
@@ -323,7 +323,7 @@ export class ReportsService {
   private async staffReport(ctx: Ctx): Promise<ReportTable> {
     const { from, to, label } = this.range(ctx);
     const [people, records] = await Promise.all([
-      this.staff.atBranch(ctx.db, ctx.organizationId, ctx.branch.id),
+      this.staff.staffAtBranch(ctx.organizationId, ctx.branch.id),
       ctx.db.attendanceStaffRecord.findMany({
         where: { branchId: ctx.branch.id, date: { gte: from, lte: to }, isCurrent: true },
         select: { userId: true, status: true },

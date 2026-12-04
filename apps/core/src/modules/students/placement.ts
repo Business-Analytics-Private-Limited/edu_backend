@@ -2,13 +2,17 @@
  * Helpers shared by the student services: which students a user may see, and the rules for
  * placing a student in a section (an enrolment, ADR-0030).
  */
+import { publishEvent } from '@app/common/events/outbox';
+import type { PortalLoginsRemoved } from '@app/common/events/subscriptions';
+import { IdentityClient } from '@app/common/clients/identity.client';
+import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CurrentUser } from '@app/common/current-user';
 import { reachOf } from '@app/common/scope';
 import type { Db } from '../../prisma/prisma.service';
 import { sectionLevel } from '../academic/presets';
-import { assertBranchInUse, findOrganization } from '../organization/places-in-use';
+import { assertBranchInUse, findOrganization } from '../branches/places-in-use';
 
 /** A student's place: the branch they study (or last studied) at. */
 export function placeOf(student: { branchId: string }) {
@@ -45,6 +49,7 @@ export async function findVisibleStudent(
  */
 export async function checkPlacement(
   db: Db,
+  tenant: TenantClient,
   organizationId: string,
   branchId: string,
   wanted: { academicYearId: string; classId: string },
@@ -60,7 +65,7 @@ export async function checkPlacement(
     where: { id: wanted.classId, organizationId },
     include: { parent: true },
   });
-  const organization = await findOrganization(db, organizationId);
+  const organization = await findOrganization(tenant, organizationId);
   if (!section || section.level !== sectionLevel(organization.type)) {
     throw new BadRequestException(
       `Students are placed in a ${organization.levelNames.at(-1)?.toLowerCase() ?? 'section'}`,
@@ -95,27 +100,30 @@ export function dayBefore(day: Date): Date {
 
 /**
  * An OUTGOING student loses portal access (ADR-0030): their own login, and the logins of parents
- * who have no other current child. Returns how many logins were closed.
+ * who have no other current child. The logins are kept by Identity. Returns how many were closed.
  */
-export async function closePortalLogins(db: Db, studentId: string): Promise<number> {
-  const own = await db.user.updateMany({
-    where: { studentId, status: 'ACTIVE' },
-    data: { status: 'INACTIVE' },
+export async function closePortalLogins(
+  db: Db,
+  identity: IdentityClient,
+  organizationId: string,
+  studentId: string,
+): Promise<number> {
+  const links = await db.studentGuardian.findMany({
+    where: { studentId },
+    select: {
+      guardianId: true,
+      guardian: { select: { students: { select: { studentId: true, student: true } } } },
+    },
   });
-  const parents = await db.user.findMany({
-    where: { kind: 'PARENT', status: 'ACTIVE', guardian: { students: { some: { studentId } } } },
-    include: { guardian: { include: { students: { include: { student: true } } } } },
-  });
-  let closed = own.count;
-  for (const parent of parents) {
-    const otherCurrent = parent.guardian?.students.some(
-      (s) => s.studentId !== studentId && s.student.status === 'ACTIVE',
-    );
-    if (otherCurrent) continue;
-    await db.user.update({ where: { id: parent.id }, data: { status: 'INACTIVE' } });
-    closed++;
-  }
-  return closed;
+  const guardianIds = links
+    .filter(
+      (link) =>
+        !link.guardian.students.some(
+          (s) => s.studentId !== studentId && s.student.status === 'ACTIVE',
+        ),
+    )
+    .map((link) => link.guardianId);
+  return identity.deactivatePortalLogins(organizationId, { studentIds: [studentId], guardianIds });
 }
 
 /**
@@ -157,4 +165,25 @@ export async function assertRollFree(
       `Roll number ${rollNo} is already used in this section by ${holder}`,
     );
   }
+}
+
+/**
+ * After students or guardians were deleted: their portal logins go too (Identity, through an
+ * event in the same transaction). Guardians that still exist (they have other children) keep
+ * their login.
+ */
+export async function removePortalLogins(
+  db: Db,
+  organizationId: string,
+  studentIds: string[],
+  guardianIds: string[],
+): Promise<void> {
+  const remaining = await db.guardian.findMany({
+    where: { id: { in: guardianIds } },
+    select: { id: true },
+  });
+  const gone = guardianIds.filter((id) => !remaining.some((g) => g.id === id));
+  if (!studentIds.length && !gone.length) return;
+  const payload: PortalLoginsRemoved = { organizationId, studentIds, guardianIds: gone };
+  await publishEvent(db, 'portal.logins.remove', payload);
 }

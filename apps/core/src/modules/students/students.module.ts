@@ -1,3 +1,4 @@
+import { InternalStudentsController } from './internal-students.controller';
 import { Module } from '@nestjs/common';
 import { DocumentsController } from './documents.controller';
 import { DocumentsService } from './documents.service';
@@ -14,7 +15,7 @@ import { StudentLookupService } from './student-lookup.service';
  * and shuffle.
  */
 @Module({
-  controllers: [StudentsController, DocumentsController],
+  controllers: [StudentsController, DocumentsController, InternalStudentsController],
   providers: [
     StudentsService,
     GuardiansService,

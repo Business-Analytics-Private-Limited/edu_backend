@@ -3,6 +3,8 @@ export interface DatabaseInfo {
   service: string;
   schema: string;
   own: boolean;
+  /** Has apps/<service>/prisma/seed.ts. */
+  seed?: boolean;
 }
 export const DATABASES: DatabaseInfo[];
 export function urlFor(baseUrl: string, database: DatabaseInfo): string;

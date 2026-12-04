@@ -20,7 +20,7 @@ import { assertCan, inReach, reachOf } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
 import { GuardianDto, UpdateGuardianDto } from './dto/student.dto';
-import { findVisibleStudent, placeOf } from './placement';
+import { findVisibleStudent, placeOf, removePortalLogins } from './placement';
 
 @Injectable()
 export class GuardiansService {
@@ -117,6 +117,7 @@ export class GuardiansService {
       const link = await this.findLink(db, studentId, guardianId);
       await db.studentGuardian.delete({ where: { id: link.id } });
       await db.guardian.deleteMany({ where: { id: guardianId, students: { none: {} } } });
+      await removePortalLogins(db, organizationId, [], [guardianId]);
       await this.audit.log(db, actor, {
         action: 'remove guardian',
         entity: 'student',

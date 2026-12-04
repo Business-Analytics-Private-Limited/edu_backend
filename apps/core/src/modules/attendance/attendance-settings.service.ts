@@ -13,6 +13,7 @@
  *   periods, working days, shifts of a branch        attendance.calendar.update at the branch
  * Anyone with attendance.policy.view / calendar.view (or marking rights) may read them.
  */
+import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
   AttendanceAlertChannel,
@@ -25,7 +26,7 @@ import { assertCan, can, canSomewhere } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AcademicLookupService } from '../academic/academic-lookup.service';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse, findBranch, findOrganization } from '../organization/places-in-use';
+import { assertBranchInUse, findBranch, findOrganization } from '../branches/places-in-use';
 import { minutesOf, ShiftRule } from './attendance-rules';
 import {
   CreatePeriodDto,
@@ -67,6 +68,7 @@ export class AttendanceSettingsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly academic: AcademicLookupService,
+    private readonly tenant: TenantClient,
   ) {}
 
   // --- Reading the rules (used everywhere in the module) ---------------------------------------
@@ -74,7 +76,7 @@ export class AttendanceSettingsService {
   /** The rules at a branch (or the organization's when branchId is null). */
   async effective(db: Db, organizationId: string, branchId: string | null) {
     const [organization, rows, academicOff] = await Promise.all([
-      findOrganization(db, organizationId),
+      findOrganization(this.tenant, organizationId),
       db.attendanceSettings.findMany({
         where: { organizationId, OR: [{ branchId: null }, ...(branchId ? [{ branchId }] : [])] },
       }),
@@ -230,11 +232,8 @@ export class AttendanceSettingsService {
           });
       let timeZone: { before: string; after: string } | undefined;
       if (dto.timeZone) {
-        const organization = await findOrganization(db, organizationId);
-        await db.organization.update({
-          where: { id: organizationId },
-          data: { timeZone: dto.timeZone },
-        });
+        const organization = await findOrganization(this.tenant, organizationId);
+        await this.tenant.updateSettings(organizationId, { timeZone: dto.timeZone }, actor);
         timeZone = { before: organization.timeZone, after: dto.timeZone };
       }
       await this.audit.log(db, actor, {

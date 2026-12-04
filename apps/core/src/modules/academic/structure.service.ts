@@ -39,12 +39,13 @@ import {
   NotFoundException,
   OnApplicationBootstrap,
 } from '@nestjs/common';
-import type { Class, Organization } from '@prisma/client';
+import type { Class } from '@prisma/client';
+import { OrganizationInfo, TenantClient } from '@app/common/clients/tenant.client';
 import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, canSomewhere } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
-import { assertBranchInUse, findBranch, findOrganization } from '../organization/places-in-use';
+import { assertBranchInUse, findBranch, findOrganization } from '../branches/places-in-use';
 import { GROUP_LEVEL, groupCodeOf, organizationGroupCodes } from './branch-groups';
 import { byOrder, ClassTree } from './class-tree';
 import {
@@ -71,7 +72,7 @@ const WHOLE_ORGANIZATION = {};
  * Creates what the organization's type always has (Intermediate: Junior, Senior, Long Term).
  * Safe to repeat; used when an organization is created and when the app starts.
  */
-export async function ensurePresets(db: Db, organization: Pick<Organization, 'id' | 'type'>) {
+export async function ensurePresets(db: Db, organization: Pick<OrganizationInfo, 'id' | 'type'>) {
   if (organization.type !== 'INTERMEDIATE') return;
   const existing = await db.class.findMany({
     where: { organizationId: organization.id, level: 1, builtIn: true },
@@ -108,12 +109,23 @@ export class StructureService implements OnApplicationBootstrap {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly tenant: TenantClient,
   ) {}
 
+  /**
+   * A repair step for organizations made before a preset was added. New organizations get their
+   * presets when they are created (internal setup). The Tenant service may not be up yet when
+   * this one starts: then the step is skipped until the next start.
+   */
   async onApplicationBootstrap() {
-    const organizations = await this.prisma.forAllOrganizations((db) =>
-      db.organization.findMany({ select: { id: true, type: true } }),
-    );
+    let organizations: { id: string; type: OrganizationInfo['type'] }[];
+    try {
+      const ids = await this.tenant.organizationIds();
+      organizations = await Promise.all(ids.map((id) => this.tenant.organization(id)));
+    } catch {
+      this.logger.warn('Tenant service not reachable: academic presets not checked this time');
+      return;
+    }
     for (const organization of organizations) {
       await this.prisma.forAllOrganizations((db) => ensurePresets(db, organization));
     }
@@ -129,7 +141,7 @@ export class StructureService implements OnApplicationBootstrap {
   get(organizationId: string, actor: CurrentUser) {
     this.assertCanView(actor);
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const organization = await findOrganization(db, organizationId);
+      const organization = await findOrganization(this.tenant, organizationId);
       const classes = (await db.class.findMany({ where: { organizationId, branchId: null } })).sort(
         (a, b) => a.level - b.level || byOrder(a, b),
       );
@@ -190,16 +202,13 @@ export class StructureService implements OnApplicationBootstrap {
     const trimmed = names.map((n) => n.trim());
     if (trimmed.some((n) => !n)) throw new BadRequestException('A level needs a name');
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const organization = await findOrganization(db, organizationId);
+      const organization = await findOrganization(this.tenant, organizationId);
       if (trimmed.length !== organization.levelNames.length) {
         throw new BadRequestException(
           `This organization's structure has ${organization.levelNames.length} levels; you can rename them, not add or remove`,
         );
       }
-      await db.organization.update({
-        where: { id: organizationId },
-        data: { levelNames: trimmed },
-      });
+      await this.tenant.updateSettings(organizationId, { levelNames: trimmed }, actor);
       await this.audit.log(db, actor, {
         action: 'update',
         entity: 'level_names',
@@ -658,7 +667,7 @@ export class StructureService implements OnApplicationBootstrap {
       const place = { branchId };
       assertCan(actor, 'academic.structure.create', place);
       await assertBranchInUse(db, branchId);
-      const organization = await findOrganization(db, organizationId);
+      const organization = await findOrganization(this.tenant, organizationId);
       const parent = await this.findClass(db, organizationId, dto.parentId);
       const level = sectionLevel(organization.type);
       if (parent.branchId || parent.level !== level - 1) {
@@ -776,7 +785,7 @@ export class StructureService implements OnApplicationBootstrap {
         );
       }
       if (dto.nextClassId !== undefined) {
-        const organization = await findOrganization(db, organizationId);
+        const organization = await findOrganization(this.tenant, organizationId);
         const yearLevel = PRESETS[organization.type].yearLevel;
         if (existing.level !== yearLevel || existing.branchId) {
           throw new BadRequestException(
@@ -842,8 +851,8 @@ export class StructureService implements OnApplicationBootstrap {
     }
   }
 
-  private async requireType(db: Db, organizationId: string, ...types: Organization['type'][]) {
-    const organization = await findOrganization(db, organizationId);
+  private async requireType(db: Db, organizationId: string, ...types: OrganizationInfo['type'][]) {
+    const organization = await findOrganization(this.tenant, organizationId);
     if (!types.includes(organization.type)) {
       throw new BadRequestException(
         `This is for ${types.map((t) => t.toLowerCase()).join(' / ')} organizations`,

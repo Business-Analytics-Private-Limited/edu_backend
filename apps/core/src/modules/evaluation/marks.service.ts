@@ -23,6 +23,8 @@
  * Permissions, at the student's / section's branch: evaluation.marks.view (grid, results),
  * .enter (save by hand), .import (upload). A LOCKED exam takes no marks.
  */
+import { IdentityClient } from '@app/common/clients/identity.client';
+import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { MarkStatus, Prisma } from '@prisma/client';
 import type { CurrentUser } from '@app/common/current-user';
@@ -141,12 +143,14 @@ export class MarksService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly tenant: TenantClient,
+    private readonly identity: IdentityClient,
   ) {}
 
   /** A section's grid: its students (roll order) and their marks per subject. */
   grid(organizationId: string, examId: string, sectionId: string, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const ctx = await examContext(db, organizationId, examId, actor);
+      const ctx = await examContext(db, this.tenant, organizationId, examId, actor);
       const section = this.sectionOf(ctx.sections, sectionId);
       assertCan(actor, 'evaluation.marks.view', { branchId: section.branchId });
       const participants = await participantsOf(
@@ -187,7 +191,7 @@ export class MarksService {
   /** Saves a section's marks typed by hand. All or nothing: any problem refuses the save. */
   save(organizationId: string, examId: string, dto: SaveMarksDto, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const ctx = await examContext(db, organizationId, examId, actor);
+      const ctx = await examContext(db, this.tenant, organizationId, examId, actor);
       this.assertOpen(ctx.exam);
       const section = this.sectionOf(ctx.sections, dto.sectionId);
       assertCan(actor, 'evaluation.marks.enter', { branchId: section.branchId });
@@ -270,7 +274,7 @@ export class MarksService {
     return this.prisma.forOrganization(
       organizationId,
       async (db) => {
-        const ctx = await examContext(db, organizationId, examId, actor);
+        const ctx = await examContext(db, this.tenant, organizationId, examId, actor);
         this.assertOpen(ctx.exam);
 
         // 1. The columns: admission number, the exam's subjects, ignored and unknown ones.
@@ -428,7 +432,7 @@ export class MarksService {
     actor: CurrentUser,
   ) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const ctx = await examContext(db, organizationId, examId, actor);
+      const ctx = await examContext(db, this.tenant, organizationId, examId, actor);
       if (sectionId) this.sectionOf(ctx.sections, sectionId);
       const shown = ctx.sections.filter(
         (s) =>
@@ -490,13 +494,13 @@ export class MarksService {
   /** The exam's uploads, newest first. */
   listUploads(organizationId: string, examId: string, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      await examContext(db, organizationId, examId, actor);
+      await examContext(db, this.tenant, organizationId, examId, actor);
       const uploads = await db.marksUpload.findMany({
         where: { examId },
         orderBy: { createdAt: 'desc' },
       });
       return this.withNames(
-        db,
+        organizationId,
         uploads.map(({ excludedRows: _rows, ...u }) => u),
       );
     });
@@ -517,7 +521,7 @@ export class MarksService {
         throw new NotFoundException('Upload not found');
       }
       const { exam, ...rest } = upload;
-      const [named] = await this.withNames(db, [rest]);
+      const [named] = await this.withNames(organizationId, [rest]);
       return { ...named, exam: { id: exam.id, name: exam.name } };
     });
   }
@@ -594,12 +598,14 @@ export class MarksService {
   }
 
   /** Adds the uploader's name and the MKS code. */
-  private async withNames<T extends { uploadedBy: string; number: number }>(db: Db, uploads: T[]) {
-    const users = await db.user.findMany({
-      where: { id: { in: [...new Set(uploads.map((u) => u.uploadedBy))] } },
-      select: { id: true, name: true },
-    });
-    const name = new Map(users.map((u) => [u.id, u.name]));
+  private async withNames<T extends { uploadedBy: string; number: number }>(
+    organizationId: string,
+    uploads: T[],
+  ) {
+    const name = await this.identity.userNames(
+      organizationId,
+      uploads.map((u) => u.uploadedBy),
+    );
     return uploads.map((u) => ({
       ...u,
       code: uploadCode(u.number),

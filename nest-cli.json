@@ -48,6 +48,18 @@
       "root": "apps/files",
       "entryFile": "main",
       "sourceRoot": "apps/files/src"
+    },
+    "tenant": {
+      "type": "application",
+      "root": "apps/tenant",
+      "entryFile": "main",
+      "sourceRoot": "apps/tenant/src"
+    },
+    "identity": {
+      "type": "application",
+      "root": "apps/identity",
+      "entryFile": "main",
+      "sourceRoot": "apps/identity/src"
     }
   }
 }

@@ -13,7 +13,16 @@ import type { ServiceName } from '../services';
 export const SUBSCRIBERS: Record<string, ServiceName[]> = {
   // Every change of business data, from every service (AuditService.log).
   'audit.entry': ['audit'],
+  // Students and guardians that were deleted: Identity removes their portal logins.
+  'portal.logins.remove': ['identity'],
 };
+
+/** Payload of "portal.logins.remove". */
+export interface PortalLoginsRemoved {
+  organizationId: string;
+  studentIds: string[];
+  guardianIds: string[];
+}
 
 /** The services that receive an event. */
 export function subscribersOf(eventName: string): ServiceName[] {

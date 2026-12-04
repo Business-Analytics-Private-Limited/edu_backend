@@ -21,6 +21,8 @@
  *   - SENSITIVE details (Aadhaar, category, sub-caste, medical condition) are only shown with
  *     "students.sensitive.view"; others see the Aadhaar masked and the rest empty (ADR-0031).
  */
+import { IdentityClient } from '@app/common/clients/identity.client';
+import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma } from '@prisma/client';
@@ -31,7 +33,7 @@ import { Db, PrismaService } from '../../prisma/prisma.service';
 import { ClassTree } from '../academic/class-tree';
 import { AuditService } from '@app/common/audit/audit.service';
 import { FilesClient } from '@app/common/clients/files.client';
-import { assertBranchInUse, findBranch, findOrganization } from '../organization/places-in-use';
+import { assertBranchInUse, findBranch, findOrganization } from '../branches/places-in-use';
 import { admissionNumberFor } from './admission-numbers';
 import {
   AdmitStudentDto,
@@ -48,6 +50,7 @@ import {
   assertRollFree,
   checkPlacement,
   closePortalLogins,
+  removePortalLogins,
   dayBefore,
   effectiveDay,
   findVisibleStudent,
@@ -88,6 +91,8 @@ export class StudentsService {
     private readonly guardians: GuardiansService,
     private readonly files: FilesClient,
     private readonly events: EventEmitter2,
+    private readonly tenant: TenantClient,
+    private readonly identity: IdentityClient,
   ) {}
 
   /**
@@ -172,7 +177,7 @@ export class StudentsService {
       assertCan(actor, 'students.student.create', place);
       await assertBranchInUse(db, branch.id);
       if (dto.enrolment) {
-        await checkPlacement(db, organizationId, branch.id, dto.enrolment);
+        await checkPlacement(db, this.tenant, organizationId, branch.id, dto.enrolment);
         await assertRollFree(
           db,
           dto.enrolment.academicYearId,
@@ -186,7 +191,7 @@ export class StudentsService {
 
       // With AUTOMATIC numbering, a typed number is ignored.
       const { enrolment, guardians, branchId, admissionNo: typed, ...profile } = dto;
-      const organization = await findOrganization(db, organizationId);
+      const organization = await findOrganization(this.tenant, organizationId);
       const admissionDate = new Date(dto.admissionDate);
       const admissionNo = await admissionNumberFor(
         db,
@@ -324,7 +329,7 @@ export class StudentsService {
           changedBy: actor.id,
         },
       });
-      const logins = await closePortalLogins(db, id);
+      const logins = await closePortalLogins(db, this.identity, organizationId, id);
       await this.audit.log(db, actor, {
         action: 'leave',
         entity: 'student',
@@ -462,6 +467,7 @@ export class StudentsService {
       await db.student.delete({ where: { id } }); // documents go with the student
       // Guardians who no longer belong to any student go too.
       await db.guardian.deleteMany({ where: { id: { in: guardianIds }, students: { none: {} } } });
+      await removePortalLogins(db, organizationId, [id], guardianIds);
       await this.audit.log(db, actor, {
         action: 'delete',
         entity: 'student',
@@ -502,7 +508,7 @@ export class StudentsService {
     if (current.classId === dto.classId) {
       throw new BadRequestException('The student is already in this section');
     }
-    const { section } = await checkPlacement(db, organizationId, branchId, {
+    const { section } = await checkPlacement(db, this.tenant, organizationId, branchId, {
       academicYearId: current.academicYearId,
       classId: dto.classId,
     });
@@ -563,16 +569,7 @@ export class StudentsService {
         where: { id },
         include: {
           branch: { select: { id: true, name: true, status: true } },
-          guardians: {
-            include: {
-              guardian: {
-                include: { login: { select: { id: true, email: true, status: true } } },
-              },
-            },
-            orderBy: { isPrimary: 'desc' },
-          },
-          // The student's own portal login, if any.
-          login: { select: { id: true, email: true, status: true } },
+          guardians: { include: { guardian: true }, orderBy: { isPrimary: 'desc' } },
           enrolments: {
             orderBy: [{ enrolledOn: 'desc' }, { createdAt: 'desc' }],
             include: {
@@ -586,10 +583,25 @@ export class StudentsService {
       }),
       ClassTree.load(db, organizationId),
     ]);
+    // Portal logins are kept by Identity: the student's own and each guardian's (ADR-0022).
+    const logins = await this.identity.portalLogins(organizationId, {
+      studentIds: [id],
+      guardianIds: student.guardians.map((g) => g.guardianId),
+    });
+    const loginOf = (found: (typeof logins)[number] | undefined) =>
+      found ? { id: found.id, email: found.email, status: found.status } : null;
     const sensitiveVisible = can(actor, 'students.sensitive.view', placeOf(student));
     const { importRun, ...rest } = student;
     return {
       ...rest,
+      guardians: student.guardians.map((g) => ({
+        ...g,
+        guardian: {
+          ...g.guardian,
+          login: loginOf(logins.find((l) => l.guardianId === g.guardianId)),
+        },
+      })),
+      login: loginOf(logins.find((l) => l.studentId === id)),
       ...(!sensitiveVisible && {
         aadhaar: maskAadhaar(student.aadhaar),
         category: null,

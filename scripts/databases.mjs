@@ -8,6 +8,8 @@
 export const DATABASES = [
   // The part of the old single backend not yet moved to its own service.
   { service: 'core', schema: 'prisma/schema.prisma', own: false },
+  { service: 'tenant', schema: 'apps/tenant/prisma/schema.prisma', own: true, seed: true },
+  { service: 'identity', schema: 'apps/identity/prisma/schema.prisma', own: true, seed: true },
   { service: 'audit', schema: 'apps/audit/prisma/schema.prisma', own: true },
   { service: 'files', schema: 'apps/files/prisma/schema.prisma', own: true },
 ];

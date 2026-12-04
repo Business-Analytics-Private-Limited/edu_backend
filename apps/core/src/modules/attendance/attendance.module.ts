@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AcademicModule } from '../academic/academic.module';
 import { StudentsModule } from '../students/students.module';
-import { UsersModule } from '../users/users.module';
 import { AlertSender } from './alert-sender';
 import { AlertsService } from './alerts.service';
 import { AttendanceImportService } from './attendance-import.service';
@@ -27,7 +26,7 @@ import { SuperAdminAttendanceController } from './super-admin-attendance.control
  * modules read attendance only through AttendanceReader (and LeaveService for portal leave).
  */
 @Module({
-  imports: [AcademicModule, StudentsModule, UsersModule],
+  imports: [AcademicModule, StudentsModule],
   controllers: [
     AttendanceController,
     SetupController,

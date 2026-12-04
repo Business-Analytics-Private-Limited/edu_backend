@@ -21,6 +21,8 @@
  *
  * Permission at the branch: "students.enrolment.promote".
  */
+import { IdentityClient } from '@app/common/clients/identity.client';
+import { TenantClient } from '@app/common/clients/tenant.client';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CurrentUser } from '@app/common/current-user';
@@ -29,7 +31,7 @@ import { Db, PrismaService } from '../../prisma/prisma.service';
 import { byOrder, ClassTree } from '../academic/class-tree';
 import { PRESETS } from '../academic/presets';
 import { AuditService } from '@app/common/audit/audit.service';
-import { findBranch, findOrganization } from '../organization/places-in-use';
+import { findBranch, findOrganization } from '../branches/places-in-use';
 import { ApplyPromotionDto, PromotionQuery } from './dto/student.dto';
 import { checkPlacement, closePortalLogins, rollHolder } from './placement';
 
@@ -50,13 +52,15 @@ export class PromotionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly tenant: TenantClient,
+    private readonly identity: IdentityClient,
   ) {}
 
   preview(organizationId: string, query: PromotionQuery, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
       const { branch, fromYear, toYear } = await this.checkYears(db, organizationId, query, actor);
       const tree = await ClassTree.load(db, organizationId);
-      const organization = await findOrganization(db, organizationId);
+      const organization = await findOrganization(this.tenant, organizationId);
       const yearLevel = PRESETS[organization.type].yearLevel;
 
       const enrolments = await db.enrolment.findMany({
@@ -138,7 +142,7 @@ export class PromotionsService {
         if (!choice.toSectionId && !choice.complete) continue; // skip this section
         if (choice.studentIds?.length === 0) continue; // nobody chosen in this section
         if (choice.toSectionId) {
-          await checkPlacement(db, organizationId, branch.id, {
+          await checkPlacement(db, this.tenant, organizationId, branch.id, {
             academicYearId: toYear.id,
             classId: choice.toSectionId,
           });
@@ -175,7 +179,7 @@ export class PromotionsService {
                 changedBy: actor.id,
               },
             });
-            await closePortalLogins(db, e.studentId);
+            await closePortalLogins(db, this.identity, organizationId, e.studentId);
             items.push({ studentId: e.studentId, oldEnrolmentId: e.id, newEnrolmentId: null });
             completed++;
           } else {

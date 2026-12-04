@@ -3,11 +3,21 @@
  *   constructor(private readonly files: FilesClient) {}
  */
 import { Global, Module } from '@nestjs/common';
+import { AcademicClient } from './academic.client';
 import { FilesClient } from './files.client';
+import { IdentityClient } from './identity.client';
 import { ServiceClient } from './service-client';
+import { StudentsClient } from './students.client';
 import { TenantClient } from './tenant.client';
 
-const CLIENTS = [ServiceClient, TenantClient, FilesClient];
+const CLIENTS = [
+  ServiceClient,
+  TenantClient,
+  IdentityClient,
+  AcademicClient,
+  StudentsClient,
+  FilesClient,
+];
 
 @Global()
 @Module({ providers: CLIENTS, exports: CLIENTS })

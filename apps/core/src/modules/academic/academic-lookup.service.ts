@@ -6,12 +6,15 @@
  * Every method takes `db` from the caller's prisma.forOrganization(...).
  */
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { TenantClient } from '@app/common/clients/tenant.client';
 import type { Db } from '../../prisma/prisma.service';
 import { ClassTree } from './class-tree';
 import { sectionLevel } from './presets';
 
 @Injectable()
 export class AcademicLookupService {
+  constructor(private readonly tenant: TenantClient) {}
+
   /** The whole structure, for labels ("Junior › MPC › A"). */
   tree(db: Db, organizationId: string): Promise<ClassTree> {
     return ClassTree.load(db, organizationId);
@@ -21,10 +24,7 @@ export class AcademicLookupService {
   async section(db: Db, organizationId: string, classId: string) {
     const section = await db.class.findFirst({ where: { id: classId, organizationId } });
     if (!section) throw new NotFoundException('Section not found');
-    const organization = await db.organization.findUniqueOrThrow({
-      where: { id: organizationId },
-      select: { type: true },
-    });
+    const organization = await this.tenant.organization(organizationId);
     if (section.level !== sectionLevel(organization.type) || !section.branchId) {
       throw new BadRequestException('Attendance is marked per section');
     }
@@ -34,10 +34,7 @@ export class AcademicLookupService {
   /** The active sections of a branch (labels from the tree). */
   async sectionsOf(db: Db, organizationId: string, branchId: string) {
     const tree = await this.tree(db, organizationId);
-    const organization = await db.organization.findUniqueOrThrow({
-      where: { id: organizationId },
-      select: { type: true },
-    });
+    const organization = await this.tenant.organization(organizationId);
     const level = sectionLevel(organization.type);
     return tree.classes
       .filter((c) => c.branchId === branchId && c.isActive && c.level === level)
@@ -55,10 +52,7 @@ export class AcademicLookupService {
 
   /** The organization's weekly off days (Academic → Calendar), 0 = Sunday. */
   async weeklyOffDays(db: Db, organizationId: string): Promise<number[]> {
-    const organization = await db.organization.findUniqueOrThrow({
-      where: { id: organizationId },
-      select: { weeklyOffDays: true },
-    });
+    const organization = await this.tenant.organization(organizationId);
     return organization.weeklyOffDays;
   }
 

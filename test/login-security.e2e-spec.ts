@@ -8,7 +8,7 @@
 import { INestApplication } from '@nestjs/common';
 import { authenticator } from 'otplib';
 import request from 'supertest';
-import { PrismaService } from '../apps/core/src/prisma/prisma.service';
+import { PrismaService } from '../apps/identity/src/prisma/prisma.service';
 import { createOrganization, createTestApp, loginSuperAdmin, loginUser } from './helpers';
 import { fromService } from './platform';
 
@@ -112,7 +112,7 @@ describe('Login security', () => {
     );
 
     // When the lock runs out, the right password works again.
-    await fromService('core', PrismaService).forAllOrganizations((db) =>
+    await fromService('identity', PrismaService).forAllOrganizations((db) =>
       db.user.update({
         where: { email: 'ravi@sec.test' },
         data: { lockedUntil: new Date(Date.now() - 1000) },
@@ -137,7 +137,7 @@ describe('Login security', () => {
     const secret: string = setup.body.secret;
 
     // The secret is stored encrypted, never as it is.
-    const stored = await fromService('core', PrismaService).superAdmin.findUniqueOrThrow({
+    const stored = await fromService('identity', PrismaService).superAdmin.findUniqueOrThrow({
       where: { email: 'superadmin@test.local' },
     });
     expect(stored.totpSecret).toMatch(/^v1\./);

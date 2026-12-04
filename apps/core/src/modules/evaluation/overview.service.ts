@@ -12,6 +12,7 @@
  *   - average % = the mean of the students' percentages (complete results only);
  *   - a subject's average % counts ABSENT as 0 and leaves EXEMPT out.
  */
+import { TenantClient } from '@app/common/clients/tenant.client';
 import { Injectable } from '@nestjs/common';
 import type { CurrentUser } from '@app/common/current-user';
 import { can } from '@app/common/scope';
@@ -24,12 +25,15 @@ type Row = Awaited<ReturnType<typeof computeResults>>['rows'][number];
 
 @Injectable()
 export class OverviewService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tenant: TenantClient,
+  ) {}
 
   /** One exam, broken down. */
   exam(organizationId: string, examId: string, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const ctx = await examContext(db, organizationId, examId, actor);
+      const ctx = await examContext(db, this.tenant, organizationId, examId, actor);
       const { rows, examRank } = await computeResults(db, ctx);
       const visible = visibleRows(ctx, rows, actor);
       const branches = await db.branch.findMany({
@@ -123,7 +127,7 @@ export class OverviewService {
         });
         const result = [];
         for (const exam of exams.filter((e) => mayView(actor, e))) {
-          const ctx = await examContext(db, organizationId, exam.id, actor);
+          const ctx = await examContext(db, this.tenant, organizationId, exam.id, actor);
           const { rows, examRank } = await computeResults(db, ctx);
           const s = summaryOf(visibleRows(ctx, rows, actor), examRank);
           result.push({
