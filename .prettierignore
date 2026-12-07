@@ -1,6 +1,9 @@
 package-lock.json
 dist/
 coverage/
-prisma/migrations/
+**/prisma/migrations/
 # Documents are formatted by hand.
 *.md
+# Generated files: the KT pack (HTML from diagrams) and the API reference made by scripts/api-collection.mjs.
+KT/
+docs/api/

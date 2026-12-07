@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Built** |
-| Code | `src/modules/super-admin/` (super admin side), `src/modules/organization/` (organization side) |
+| Code | `apps/tenant/src/modules/` (Tenant service: `organizations` for the super admin side, `own-organization` for the organization side); branches in `apps/academic/src/modules/branches/` |
 | Tables | `organizations`, `modules`, `organization_modules`, `branches` |
 | Decisions | ADR-0015 (simple backend), ADR-0030 (organization → branches, organization type), ADR-0026 (close instead of delete) |
 
@@ -34,7 +34,7 @@ Organization  "Sri Vidya Junior College"  (type Intermediate, code SVJC)
 | GET | `/super-admin/organizations/:id` | Details, admins, branches, modules (on/off) |
 | PATCH | `/super-admin/organizations/:id` | Name, code, contacts. The **type** can change only while the organization has no academic structure and no students. |
 | POST | `/super-admin/organizations/:id/suspend` / `activate` | A suspended organization's users can't log in (takes effect at once) |
-| PUT | `/super-admin/organizations/:id/modules/:moduleKey` | `{ enabled }`: switch a module on/off; a module needs the modules it depends on (`src/modules/super-admin/module-rules.ts`) |
+| PUT | `/super-admin/organizations/:id/modules/:moduleKey` | `{ enabled }`: switch a module on/off; a module needs the modules it depends on (`apps/tenant/src/modules/organizations/module-rules.ts`) |
 | POST | `/super-admin/organizations/:id/admins/:userId/reset-password` | A new temporary password for one of the organization's admins, answered once (ADR-0036); e.g. when the only admin forgot theirs |
 | POST | `/super-admin/organizations/:id/branches` | `{ name, code }`: add a branch |
 | POST | `/super-admin/organizations/:id/branches/:branchId/deactivate` | Close a branch: records stay, nothing new happens there, roles there stop working. Refused while current students study there. |

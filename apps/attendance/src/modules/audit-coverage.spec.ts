@@ -1,0 +1,22 @@
+/**
+ * The audit log is mandatory (ADR-0027): every method of the Attendance service that changes data writes an audit
+ * entry. How the check works: libs/common/src/testing/audit-coverage.ts.
+ */
+import { describeAuditCoverage } from '@app/common/testing/audit-coverage';
+
+/** "file :: method" -> why it doesn't log itself. */
+const ALLOWED: Record<string, string> = {
+  'attendance/attendance-settings.service.ts :: clearDefault':
+    'part of create / update shift, which log',
+  'attendance/punches.service.ts :: seen':
+    'a device saying hello (last seen time), no business data',
+  'attendance/punches.service.ts :: processWaiting': 'part of mapping a device user, which logs',
+  'attendance/punches.service.ts :: processDay':
+    'part of receive punches / processWaiting, which log',
+  'attendance/records.ts :: saveMark':
+    'part of marking, bulk marking, imports, leave approval and punches, which log',
+  'attendance/records.ts :: saveStaffMark':
+    'part of check-in / out, staff marking, leave approval and punches, which log',
+};
+
+describeAuditCoverage(__dirname, ALLOWED, 25);

@@ -71,7 +71,7 @@ export const attendanceManifest: ModuleManifest = {
 |---|---|---|---|
 | **academic** | Structure template: `junior_college_v1` (v1), `degree_v1`, `engineering_v1`, `school_v1` (v3) | Section capacity, subject mapping | — |
 | **students** | Admission-number mode: `manual` · `auto_pattern` (e.g. `{INST}{YY}{SEQ:4}`) | Required fields, custom fields, categories, document types | academic |
-| **attendance** | `manual` · `biometric` (v1); `rfid` · `qr` · `mobile_geo` (planned) | Daily or period-wise; late-after time; half-day rule; working-day calendar; who can correct and for how many days back | academic, students |
+| **attendance** | `manual` · `biometric` (v1); `rfid` · `qr` · `mobile_geo` (planned) | Per organization, overridden per branch (ADR-0039): daily or period-wise; lock days; threshold and alert channels; manual / biometric merge rule; periods, shifts (late, half day, early leave), working-day exceptions | academic, students |
 | **portal** | Parent login · student login (each can be switched on separately) | Which sections are visible (profile, attendance, later results / fees) | students |
 | **imports** | CSV · Excel templates | Duplicate handling (skip / update) | students, academic |
 

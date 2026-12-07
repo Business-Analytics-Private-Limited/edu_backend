@@ -1,6 +1,6 @@
 # Working agreement for this repository
 
-Read this first in every session. The design lives in `docs/`, and decisions live in `docs/adr/` (start with ADR-0015).
+Read this first in every session. The design lives in `docs/`, and decisions live in `docs/adr/` (start with ADR-0040, then ADR-0015 for the patterns inside each service).
 If a change conflicts with an accepted ADR, write a new ADR that supersedes it. Don't silently diverge.
 
 ## Team
@@ -34,12 +34,17 @@ Two developers: the project owner and Claude, with interns and freshers joining.
 - **2026-11-27: work branch is `pavan`**: evaluation, password reset and the roadmap are merged together on `pavan`, which goes to `dev` by pull request. The roadmap's ADR became ADR-0038 (0035–0037 were taken). 162 e2e and 25 unit tests pass.
 - **2026-11-30: Evaluation checked**: docs brought up to date (module list, roadmap); the web app gained an Edit exam screen (`PATCH /exams/:id`) and shows Evaluation as live on the dashboard. No backend code changed. 162 e2e and 25 unit tests pass.
 - **2026-12-03: settings for every staff user**: `GET /organization/settings` (any staff user) gives the type, levels, admission numbering, time zone, weekly off days and correction window without contact details. Fixes DTP operators getting "No access" on Add student and Import students, and faculty opening a register without a date, because those screens read `/organization` (which needs `platform.organization.view`). 162 e2e and 25 unit tests pass.
+- **2026-12-03: Attendance as an independent module** (ADR-0039): settings per organization with branch overrides (marking mode, weekly off days, lock days, threshold, alert channels, merge rule); periods and period-wise marking; working-day exceptions; shifts; bulk marking and history; lock with `attendance.record.unlock`; staff check-in / check-out and staff register; leave for staff, parents and students with approval; CSV import with a check step (ATT-0001 …); biometric devices (JSON API with a key, ZKTeco / eSSL iclock by serial number), device-user mapping, punches with dedupe and an unmapped list; low-attendance alerts (APP now, SMS / email LOGGED; hourly with `ATTENDANCE_ALERTS=on`); reports in CSV / Excel / PDF; dashboards per role and `GET /super-admin/attendance/overview`. Other modules are reached through `StudentLookupService`, `AcademicLookupService`, `StaffLookupService` and events (`student.deleting`). `organizations.attendance_correction_days` moved to `attendance_settings.lock_days`. Branch admins may now change their branch's attendance settings. 198 e2e and 38 unit tests pass.
+- **2026-12-04: microservices** (ADR-0040, carries out ADR-0024 except sharding): a gateway (`apps/gateway`, port 3000) and nine services in a NestJS monorepo, each with its own database: tenant, identity, academic, students, attendance (with the biometric adapters), evaluation, files, audit, portal (no database). Shared code in `libs/common` (guards, decorators, clients, outbox events, audit, health). The gateway checks the login once and signs who is calling into `x-edu-context`; services call each other with typed clients and `/internal/*` routes; events go through each service's outbox. The API is unchanged. Docker Compose, `scripts/split-database.mjs` for existing installations, health per service, per-service `db:migration`. Next: tenant sharding.
+- **2026-12-04: unit tests for every service**: 651 unit tests (98 % of lines, 96 % of functions, 88 % of branches) on an in-memory database (`libs/common/src/testing/memory-db.ts`, which reads each service's `schema.prisma` for defaults and relations) and a small academic world served through the real `AcademicClient` (`libs/common/src/testing/academic-world.ts`). CI runs `npm run test:cov`, which fails under 80 % of lines, statements and functions or 70 % of branches. 198 e2e tests pass.
+- **2026-12-04: KT pack and API reference**: `docs/api/` (every endpoint with real sample answers: Postman collection, OpenAPI with examples, README; made by `scripts/api-samples.mjs` and `scripts/api-collection.mjs` on sample databases), `docs/guides/backend-architecture.md`, and `KT/` (onboarding guide HTML / PDF and the screens PowerPoint, updated for the services and Attendance). Gateway: `/api/docs` asks services that started late again. No API change; the frontend needs no change.
 - Update this section at the end of every working session.
 
 ## Keep it simple
 
 The code must be easy for a fresher to read and change:
-- Follow the NestJS documentation's patterns: `src/modules/<feature>/` with `<feature>.controller.ts`, `<feature>.service.ts`, `dto/`, `<feature>.module.ts`.
+- Follow the NestJS documentation's patterns: `apps/<service>/src/modules/<feature>/` with `<feature>.controller.ts`, `<feature>.service.ts`, `dto/`, `<feature>.module.ts`. Code shared by services goes in `libs/common`.
+- A service never reads another service's database: it calls that service with a client from `libs/common/src/clients`, or listens to its events (`libs/common/src/events/subscriptions.ts`).
 - No extra layers (facades, ports, injection tokens, packages) unless the owner asks for them.
 - Every file starts with a short comment saying what it is for. Comments explain *why*.
 - Build only the features in scope now.
@@ -50,20 +55,20 @@ The code must be easy for a fresher to read and change:
 2. **Every endpoint declares who may call it:** `@Public`, `@LoggedIn`, `@SuperAdminOnly`, `@OrganizationUser` or `@RequirePermission('module.resource.action')`. The AccessGuard refuses endpoints without one.
 3. **Every feature ships with an isolation test**: data created in organization A is invisible from organization B.
 4. **IDs are UUIDv7. Timestamps are `timestamptz` in UTC.** Time zone, currency and locale come from organization settings.
-5. **Schema changes only through Prisma migrations** (`npm run db:migration -- <name>`, then `npm run db:migrate`). Never edit a production database by hand.
+5. **Schema changes only through Prisma migrations** (`npm run db:migration -- <service> <name>`, then `npm run db:migrate`). Never edit a production database by hand.
 6. **Every create, update and delete of business data is written to the audit log** (`AuditService.log`, in the same transaction).
 7. **Request bodies are DTO classes with class-validator rules**, so they are checked and documented in Swagger automatically.
-8. **Records that belong to a branch store `branch_id`, and services check permissions at that place** (`can`, `reachOf` in `src/common/scope.ts`, ADR-0030). Things above sections (years, structure, subjects, settings) belong to the whole organization. The isolation tests also prove a branch admin can't see or change another branch's records.
+8. **Records that belong to a branch store `branch_id`, and services check permissions at that place** (`can`, `reachOf` in `libs/common/src/scope.ts`, ADR-0030). Things above sections (years, structure, subjects, settings) belong to the whole organization. The isolation tests also prove a branch admin can't see or change another branch's records.
 9. Don't reuse the previous single-institute product's name anywhere in this repository. "EduPlatform" is a working name until the product is named.
 
 ## Naming
 
-- Permissions: `module.resource.action`, lowercase, dot-separated (for example `attendance.record.mark`). The list is in `src/modules/roles/permissions.ts`.
+- Permissions: `module.resource.action`, lowercase, dot-separated (for example `attendance.record.mark`). The list is in `libs/common/src/permissions.ts`.
 - Database: snake_case tables and columns, plural table names (Prisma `@@map` / `@map`).
 - API: `/api/v1/<resource>`, kebab-case paths, JSON bodies in camelCase. Super admin routes under `/api/v1/super-admin/...`.
 
 ## Stack
 
-NestJS 11 + TypeScript, PostgreSQL 18 with Prisma 6, JWT login (`@nestjs/jwt`, passport-jwt, bcryptjs), class-validator, `@nestjs/swagger`, Jest. One package, npm. Local PostgreSQL, no Docker for now (ADR-0012).
+NestJS 11 (monorepo mode) + TypeScript, PostgreSQL 18 with Prisma 6 (one schema and database per service), JWT login (`@nestjs/jwt`, bcryptjs), class-validator, `@nestjs/swagger`, Jest. One package, npm. Local PostgreSQL with `npm run dev`, or `docker compose up` (ADR-0040).
 
 This is the backend repository. The Next.js web and admin apps live in the separate `eduplatform-frontend` repository (ADR-0013); they call this API over HTTP.

@@ -1,6 +1,6 @@
 # ADR-0024: Move to microservices, with tenants spread over several databases
 
-Status: Accepted (2026-11-27). It starts after the v1 pilot, and password reset is built before it: ADR-0038
+Status: Accepted. Services done on 2026-12-04 (ADR-0040); tenant sharding (decision 2) is next
 Date: 2026-10-01
 
 When M0 starts, this supersedes ADR-0015 (one NestJS app, one database) and ADR-0012 (no Docker). Everything else in ADR-0015 still applies inside each service: NestJS feature folders, Prisma, class-validator DTOs, Swagger from the code, Jest tests, and plain, readable code.
