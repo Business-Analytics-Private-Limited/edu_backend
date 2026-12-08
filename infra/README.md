@@ -8,4 +8,4 @@
 
 Local development uses your installed PostgreSQL 18: see [docs/guides/getting-started.md](../docs/guides/getting-started.md).
 
-Everything in this folder is for development and tests. Production (one VPS, ADR-0041) is in [`deploy/`](../deploy/) with the guide [docs/guides/deploy-vps.md](../docs/guides/deploy-vps.md).
+Everything in this folder is for development and tests. Production infrastructure is decided in Phase 7.

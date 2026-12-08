@@ -107,7 +107,6 @@ libs/common/src/             shared by every service
 test/                        end-to-end tests: every service + the gateway, temporary databases
 scripts/                     database setup, migrations, start scripts, split-database.mjs
 infra/database/              roles and the row-security footer of every first migration
-deploy/                      production on one server: compose file, Nginx, deploy / backup scripts
 docs/                        product design and decisions
 ```
 
@@ -137,7 +136,6 @@ Each feature folder has the same four kinds of files: `*.controller.ts` (routes)
 | [docs/guides/backend-architecture.md](docs/guides/backend-architecture.md) | The gateway and the nine services: how a request flows, how services talk, running, testing, upgrading |
 | [docs/api/README.md](docs/api/README.md) | Every endpoint, who may call it, a real sample answer; Postman collection and OpenAPI file |
 | [docs/guides/getting-started.md](docs/guides/getting-started.md) | Setup, first login, troubleshooting |
-| [docs/guides/deploy-vps.md](docs/guides/deploy-vps.md) | Putting it live on a VPS, step by step: server, firewall, Docker, HTTPS, backups, monitoring, deploys |
 | [docs/guides/adding-a-feature.md](docs/guides/adding-a-feature.md) | How to add a new feature, step by step |
 | [docs/01-product-requirements.md](docs/01-product-requirements.md) | Who uses it, what v1/v2/v3 contain |
 | [docs/modules/README.md](docs/modules/README.md) | Every module: what is built, its endpoints and rules |

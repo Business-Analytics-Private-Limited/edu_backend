@@ -46,7 +46,6 @@ Each file records one significant decision: the context, the decision, and its c
 | [0038](0038-finish-v1-before-the-microservices-migration.md) | Finish v1 in today's backend (password reset, period-wise and biometric attendance, pilot) before the microservices migration | Order changed by ADR-0040 (services first, at the owner's request) |
 | [0039](0039-independent-attendance-module.md) | Attendance as an independent module: settings per branch, periods, staff, leave, import, devices, alerts, reports, dashboards | Accepted; extends ADR-0021 |
 | [0040](0040-services-now-sharding-next.md) | Split the backend into a gateway and nine services, each with its own database; tenant sharding next | Accepted; carries out ADR-0024 except sharding |
-| [0041](0041-first-production-on-one-vps.md) | First production on one VPS: Docker Compose, Nginx with Let's Encrypt, memory limits for 8 GB, nightly backups | Accepted; refines `docs/guides/deployment.md` |
 
 Template for new ADRs:
 
