@@ -23,5 +23,8 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/apps ./apps
 COPY --from=build /app/scripts ./scripts
 COPY infra/database ./infra/database
+# The Files service keeps uploads here (STORAGE_DIR). Made now and given to "node", so a Docker
+# volume mounted on it starts writable for the app's user.
+RUN mkdir -p /data/storage && chown node:node /data/storage
 USER node
 CMD ["sh", "-c", "node dist/apps/${APP}/src/main.js"]

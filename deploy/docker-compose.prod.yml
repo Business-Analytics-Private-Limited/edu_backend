@@ -1,0 +1,241 @@
+# PRODUCTION on one server (ADR-0041): PostgreSQL, the nine services, the gateway and both web
+# apps, with memory limits that fit a 2-core / 8 GB VPS. Nginx runs on the server itself (not in
+# Docker) and is the only thing the internet reaches; every port here listens on 127.0.0.1 only.
+#
+#   cd /opt/eduplatform/edu_backend/deploy
+#   cp .env.example .env    (or ./scripts/new-env.sh), fill it in
+#   ./scripts/deploy.sh     builds, migrates, starts, checks health
+#
+# The frontend repository must be checked out next to this one (FRONTEND_DIR in .env).
+# Memory plan (limits, MB): postgres 1536, gateway 320, attendance / evaluation 448, students 384,
+# the other six services 320 each, web 512, admin 320 = about 5.9 GB. The rest (about 2 GB) is for
+# Ubuntu, Docker, Nginx, the disk cache and building images. See docs/guides/deploy-vps.md.
+
+name: eduplatform
+
+x-logging:
+  &logging # Docker keeps each container's log in a file; without a limit it fills the disk.
+  driver: json-file
+  options: { max-size: '10m', max-file: '5' }
+
+x-backend: &backend
+  image: eduplatform-backend:latest
+  pull_policy: never # built here by deploy.sh (docker compose build), never pulled
+  restart: unless-stopped
+  logging: *logging
+  environment: &env
+    NODE_ENV: production
+    DATABASE_URL: postgres://edu_app:${EDU_APP_PASSWORD:?set it in deploy/.env}@postgres:5432/eduplatform
+    DIRECT_DATABASE_URL: postgres://edu_owner:${EDU_OWNER_PASSWORD:?set it in deploy/.env}@postgres:5432/eduplatform
+    JWT_SECRET: ${JWT_SECRET:?set it in deploy/.env}
+    INTERNAL_SECRET: ${INTERNAL_SECRET:?set it in deploy/.env}
+    SECRETS_KEY: ${SECRETS_KEY:?set it in deploy/.env}
+    # The gateway and services believe X-Forwarded-For only from private addresses: Nginx on
+    # the host and the web apps reach them through Docker's private network.
+    TRUST_PROXY: uniquelocal
+    API_PUBLIC_URL: https://${API_DOMAIN:?set it in deploy/.env}
+    TENANT_URL: http://tenant:3101
+    IDENTITY_URL: http://identity:3102
+    ACADEMIC_URL: http://academic:3103
+    STUDENTS_URL: http://students:3104
+    ATTENDANCE_URL: http://attendance:3105
+    EVALUATION_URL: http://evaluation:3106
+    FILES_URL: http://files:3107
+    AUDIT_URL: http://audit:3108
+    PORTAL_URL: http://portal:3109
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  healthcheck:
+    test:
+      [
+        'CMD',
+        'node',
+        '-e',
+        "fetch('http://localhost:'+process.env.PORT_CHECK+'/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+      ]
+    interval: 30s
+    timeout: 5s
+    retries: 5
+    start_period: 60s
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in deploy/.env}
+    # Sized for its 1.5 GB limit (shared_buffers about a quarter of it).
+    command:
+      - postgres
+      - -c
+      - shared_buffers=384MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - max_connections=150
+      - -c
+      - log_min_duration_statement=1000 # log queries slower than 1 second
+    volumes:
+      - postgres:/var/lib/postgresql
+    shm_size: 256mb
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'postgres']
+      interval: 5s
+      retries: 20
+    deploy:
+      resources:
+        limits: { memory: 1536m }
+
+  # Runs on every deploy, then stops: creates missing databases, sets the role passwords,
+  # applies every service's migrations and the seeds (all safe to repeat).
+  migrate:
+    image: eduplatform-backend:latest
+    build: .. # the backend repository: the only service that builds the image
+    logging: *logging
+    environment:
+      <<: *env
+      DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      EDU_OWNER_PASSWORD: ${EDU_OWNER_PASSWORD}
+      EDU_APP_PASSWORD: ${EDU_APP_PASSWORD}
+      SEED_SUPER_ADMIN_EMAIL: ${SEED_SUPER_ADMIN_EMAIL:-}
+      SEED_SUPER_ADMIN_PASSWORD: ${SEED_SUPER_ADMIN_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - node scripts/db-setup.mjs && node scripts/db-passwords.mjs && node scripts/db-migrate.mjs && node scripts/db-migrate.mjs --seed
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { memory: 1024m }
+
+  tenant:
+    <<: *backend
+    environment: { <<: *env, APP: tenant, PORT_CHECK: 3101, NODE_OPTIONS: --max-old-space-size=192 }
+    deploy: { resources: { limits: { memory: 320m } } }
+  identity:
+    <<: *backend
+    environment:
+      {
+        <<: *env,
+        APP: identity,
+        PORT_CHECK: 3102,
+        JWT_EXPIRES_IN: 8h,
+        NODE_OPTIONS: --max-old-space-size=192,
+      }
+    deploy: { resources: { limits: { memory: 320m } } }
+  academic:
+    <<: *backend
+    environment:
+      { <<: *env, APP: academic, PORT_CHECK: 3103, NODE_OPTIONS: --max-old-space-size=192 }
+    deploy: { resources: { limits: { memory: 320m } } }
+  students:
+    <<: *backend
+    environment:
+      { <<: *env, APP: students, PORT_CHECK: 3104, NODE_OPTIONS: --max-old-space-size=256 }
+    deploy: { resources: { limits: { memory: 384m } } }
+  attendance:
+    <<: *backend
+    environment:
+      <<: *env
+      APP: attendance
+      PORT_CHECK: 3105
+      NODE_OPTIONS: --max-old-space-size=320
+      ATTENDANCE_ALERTS: ${ATTENDANCE_ALERTS:-off}
+    # Biometric devices (ZKTeco / eSSL "iclock") call this service directly: Nginx forwards
+    # http://<API_DOMAIN>/iclock/... here.
+    ports: ['127.0.0.1:3105:3105']
+    deploy: { resources: { limits: { memory: 448m } } }
+  evaluation:
+    <<: *backend
+    # Report card PDFs and Excel reports need the most memory.
+    environment:
+      { <<: *env, APP: evaluation, PORT_CHECK: 3106, NODE_OPTIONS: --max-old-space-size=320 }
+    deploy: { resources: { limits: { memory: 448m } } }
+  files:
+    <<: *backend
+    environment:
+      {
+        <<: *env,
+        APP: files,
+        PORT_CHECK: 3107,
+        STORAGE_DIR: /data/storage,
+        NODE_OPTIONS: --max-old-space-size=192,
+      }
+    volumes:
+      - files:/data/storage
+    deploy: { resources: { limits: { memory: 320m } } }
+  audit:
+    <<: *backend
+    environment: { <<: *env, APP: audit, PORT_CHECK: 3108, NODE_OPTIONS: --max-old-space-size=192 }
+    deploy: { resources: { limits: { memory: 320m } } }
+  portal:
+    <<: *backend
+    environment: { <<: *env, APP: portal, PORT_CHECK: 3109, NODE_OPTIONS: --max-old-space-size=192 }
+    deploy: { resources: { limits: { memory: 320m } } }
+
+  gateway:
+    <<: *backend
+    environment:
+      <<: *env
+      APP: gateway
+      PORT: 3000
+      PORT_CHECK: 3000
+      NODE_OPTIONS: --max-old-space-size=192
+      CORS_ORIGINS: https://${APP_DOMAIN},https://${ADMIN_DOMAIN}
+    ports: ['127.0.0.1:3000:3000']
+    depends_on:
+      tenant: { condition: service_healthy }
+      identity: { condition: service_healthy }
+      academic: { condition: service_healthy }
+      students: { condition: service_healthy }
+      attendance: { condition: service_healthy }
+      evaluation: { condition: service_healthy }
+      files: { condition: service_healthy }
+      audit: { condition: service_healthy }
+      portal: { condition: service_healthy }
+    deploy: { resources: { limits: { memory: 320m } } }
+
+  # The two Next.js apps, built from the frontend repository (its Dockerfile, APP=web|admin).
+  # They call the gateway over Docker's network; the browser never sees the API's address.
+  web:
+    image: eduplatform-web:latest
+    build:
+      context: ${FRONTEND_DIR:-../../edu_frontend}
+      args: { APP: web }
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      PORT: 3001
+      API_URL: http://gateway:3000/api/v1
+      NODE_OPTIONS: --max-old-space-size=320
+    ports: ['127.0.0.1:3001:3001']
+    depends_on:
+      gateway: { condition: service_healthy }
+    deploy: { resources: { limits: { memory: 512m } } }
+  admin:
+    image: eduplatform-admin:latest
+    build:
+      context: ${FRONTEND_DIR:-../../edu_frontend}
+      args: { APP: admin }
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      PORT: 3003
+      API_URL: http://gateway:3000/api/v1
+      NODE_OPTIONS: --max-old-space-size=192
+    ports: ['127.0.0.1:3003:3003']
+    depends_on:
+      gateway: { condition: service_healthy }
+    deploy: { resources: { limits: { memory: 320m } } }
+
+volumes:
+  postgres:
+  files:

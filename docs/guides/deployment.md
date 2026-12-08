@@ -1,6 +1,6 @@
 # Deployment: frontend and backend on separate domains
 
-The frontend apps and the API are deployed independently, each on its own domain. The hosting provider is still an open decision (roadmap, Phase 7).
+The frontend apps and the API are deployed independently, each on its own domain. The first production runs on one VPS with Docker Compose and Nginx (ADR-0041): follow [deploy-vps.md](deploy-vps.md) step by step. This page lists what any hosting needs.
 
 ## Example
 
@@ -36,12 +36,12 @@ The frontend apps and the API are deployed independently, each on its own domain
 ## Checklist before the first deployment (Phase 7)
 
 - HTTPS on every domain.
-- Secrets from the hosting provider's secret manager, never `.env` files.
-- Production database roles with strong passwords (not `infra/database/roles.sql`).
+- Secrets from the hosting provider's secret manager. On a single VPS (ADR-0041): `deploy/.env`, readable only by the deploy user, never committed.
+- Production database roles with strong passwords (not `infra/database/roles.sql`): `scripts/db-passwords.mjs` sets them from `EDU_OWNER_PASSWORD` / `EDU_APP_PASSWORD`.
 - `npm run db:migrate` runs in the deploy pipeline before the new services start (it migrates every service's database).
 - Only the gateway is public. Exception: biometric devices reach the Attendance service's `/iclock/...` directly (or through a path on the gateway's host that forwards there).
 - An existing installation on the old single database is upgraded once with `scripts/split-database.mjs` (ADR-0040), after a backup.
-- **Back up every service's database** (nine of them) and `STORAGE_DIR` together.
+- **Back up every service's database** (eight of them) and `STORAGE_DIR` together (`deploy/scripts/backup.sh`).
 - Log in as the seeded super admin: the console makes you choose a new password at once. Then turn on **two-step login** (Account page).
 - The web server in front of the web apps (nginx, ...) must **set** `X-Forwarded-For` to the visitor's address (`proxy_set_header X-Forwarded-For $remote_addr;`), not pass on what the browser sent; otherwise a visitor can pick their own address and dodge the per-address limit (ADR-0028).
 - `STORAGE_DIR` on a persistent disk (not inside the app's folder that a new release replaces), readable only by the API's user.
