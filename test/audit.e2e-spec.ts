@@ -6,7 +6,7 @@
  */
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { PrismaService } from '../src/prisma/prisma.service';
+import { PrismaService as AuditPrisma } from '../apps/audit/src/prisma/prisma.service';
 import {
   branchId,
   createOrganization,
@@ -15,6 +15,7 @@ import {
   loginSuperAdmin,
   loginUser,
 } from './helpers';
+import { fromService } from './platform';
 
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n');
 
@@ -160,7 +161,7 @@ describe('Audit log', () => {
   });
 
   it('the app can only add entries, never change or delete them', async () => {
-    const prisma = app.get(PrismaService);
+    const prisma = fromService('audit', AuditPrisma);
     await expect(
       prisma.forAllOrganizations((db) => db.$executeRaw`UPDATE audit_logs SET action = 'x'`),
     ).rejects.toThrow(/permission denied/);

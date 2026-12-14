@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Built (part 1):** parent and student logins, their students' details and attendance |
-| Code | `src/modules/portal/`; logins in `users` (`kind`, `guardian_id`, `student_id`) |
+| Code | `apps/portal/src/portal/` (Portal service, no database); logins in `users` (`kind`, `guardian_id`, `student_id`) |
 | Decisions | ADR-0022 |
 | Switched on by | the super admin, per organization (module key `portal`, needs `students`) |
 

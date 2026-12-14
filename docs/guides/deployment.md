@@ -8,7 +8,7 @@ The frontend apps and the API are deployed independently, each on its own domain
 |---|---|---|
 | `app.example.com` | Web app for organization staff (and later parents, students) | `eduplatform-frontend/apps/web` |
 | `admin.example.com` | Super admin console (optionally IP-restricted) | `eduplatform-frontend/apps/admin` |
-| `api.example.com` | This API | `eduplatform-backend` (`npm run build`, then `npm run start`) |
+| `api.example.com` | This API: the gateway, with the nine services on an internal network | `eduplatform-backend` (one image, `APP=<service>`; see `docker-compose.yml`) |
 
 ## Why it works across domains
 
@@ -20,8 +20,10 @@ The frontend apps and the API are deployed independently, each on its own domain
 
 | Setting | Example |
 |---|---|
-| `DATABASE_URL` | the `edu_app` connection |
-| `DIRECT_DATABASE_URL` | the `edu_owner` connection (migrations only) |
+| `DATABASE_URL` | the `edu_app` connection; each service adds its name to the database (`…/eduplatform` → `…/eduplatform_students`), or set `STUDENTS_DATABASE_URL` etc. per service |
+| `DIRECT_DATABASE_URL` | the `edu_owner` connection (migrations only), same rule |
+| `INTERNAL_SECRET` | a long random value shared by the gateway and every service, never sent to a browser |
+| `TENANT_URL` … `PORTAL_URL` | each service's internal address, e.g. `http://students:3104` |
 | `JWT_SECRET` | a long random value, different per environment, from the host's secret manager |
 | `JWT_EXPIRES_IN` | `8h` |
 | `CORS_ORIGINS` | the frontend domains |
@@ -36,7 +38,10 @@ The frontend apps and the API are deployed independently, each on its own domain
 - HTTPS on every domain.
 - Secrets from the hosting provider's secret manager, never `.env` files.
 - Production database roles with strong passwords (not `infra/database/roles.sql`).
-- `npm run db:migrate` runs in the deploy pipeline before the new API version starts.
+- `npm run db:migrate` runs in the deploy pipeline before the new services start (it migrates every service's database).
+- Only the gateway is public. Exception: biometric devices reach the Attendance service's `/iclock/...` directly (or through a path on the gateway's host that forwards there).
+- An existing installation on the old single database is upgraded once with `scripts/split-database.mjs` (ADR-0040), after a backup.
+- **Back up every service's database** (nine of them) and `STORAGE_DIR` together.
 - Log in as the seeded super admin: the console makes you choose a new password at once. Then turn on **two-step login** (Account page).
 - The web server in front of the web apps (nginx, ...) must **set** `X-Forwarded-For` to the visitor's address (`proxy_set_header X-Forwarded-For $remote_addr;`), not pass on what the browser sent; otherwise a visitor can pick their own address and dodge the per-address limit (ADR-0028).
 - `STORAGE_DIR` on a persistent disk (not inside the app's folder that a new release replaces), readable only by the API's user.

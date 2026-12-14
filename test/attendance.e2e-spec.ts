@@ -225,14 +225,21 @@ describe('Attendance', () => {
     });
   });
 
-  it('days outside the correction window are closed until the window is widened', async () => {
+  it('days outside the correction window are locked until the window is widened', async () => {
     const old = { classId: ids.KKP_A, date: day(10), entries: all('PRESENT') };
     const refused = await api()
+      .post('/api/v1/attendance/markings')
+      .set(as(jaya))
+      .send(old)
+      .expect(400);
+    expect(refused.body.message).toMatch(/7 day.*locked/);
+    // A branch admin may unlock (attendance.record.unlock, ADR-0039), but only with a reason.
+    const noReason = await api()
       .post('/api/v1/attendance/markings')
       .set(as(ravi))
       .send(old)
       .expect(400);
-    expect(refused.body.message).toMatch(/7 day/);
+    expect(noReason.body.message).toMatch(/reason/);
     await api()
       .put('/api/v1/organization/attendance-settings')
       .set(as(admin))

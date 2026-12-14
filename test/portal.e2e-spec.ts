@@ -193,6 +193,7 @@ describe('Parent and student portal', () => {
     for (const path of [
       '/api/v1/students',
       '/api/v1/dashboard',
+      '/api/v1/organization/settings',
       '/api/v1/users',
       '/api/v1/roles',
     ]) {

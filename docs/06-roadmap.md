@@ -2,19 +2,30 @@
 
 Each phase ends with something that runs and is tested. No phase starts until the previous one's exit check passes.
 
-## Where we are (2026-09-30)
+## Where we are (2026-12-04)
 
 | Phase | Status |
 |---|---|
 | 0. Design | Done |
-| 1. Foundation | Done, simplified (ADR-0015, ADR-0016): one NestJS app, Prisma, JWT login, local PostgreSQL, npm; no Docker / Redis / Keycloak yet |
-| 2. Platform core | **Done.** Super admin console and web app; organizations (with a type and code) and their branches; modules; users with several roles at places (organization / branch); predefined roles managed by the super admin; audit log with names and places (ADR-0017, ADR-0018) |
-| 3. Academic | **Done.** Academic years for the organization; one structure engine shaped by the organization's type (School / Intermediate / Degree / Engineering), sections per branch, progression; subjects (inherited down the tree), calendar (ADR-0030, replacing ADR-0019) |
-| 4. Students | **Done**, including documents with file storage (ADR-0023). Done so far: admission (with lateral entry), profile, status history, guardians (shared by siblings), placements as periods with a timeline, change section / branch from the profile, outgoing students and re-admission, promotion along the progression with undo, CSV import into a chosen section, automatic or typed admission numbers (ADR-0020, ADR-0030). |
-| 5. Attendance | **In progress.** Part 1 done: daily marking per section, corrections with reasons, correction window, overview, reports (ADR-0021). Next: period-wise marking, biometric devices |
-| 6. Portal | **In progress.** Part 1 done: parent and student logins linked to records, details and attendance (ADR-0022). Next: phone login, consent, notices |
+| 1. Foundation | Done, simplified (ADR-0015, ADR-0016): NestJS, Prisma, JWT login, local PostgreSQL, npm. **Since ADR-0040:** a gateway and nine services, each with its own database, events through an outbox, Docker Compose as an option, health per service |
+| 2. Platform core | **Done.** Super admin console and web app; organizations (with a type and code) and their branches; modules; users with several roles at places (organization / branch); predefined roles managed by the super admin, customizable per organization; audit log, add-only, with logins and document downloads; login security: lockout, sessions, forced password change, two-step login for super admins (ADR-0017, ADR-0018, ADR-0027 to ADR-0029) |
+| 3. Academic | **Done.** Academic years for the organization; one structure engine shaped by the organization's type (School / Intermediate / Degree / Engineering), sections per branch, groups per branch, courses with or without specializations, progression; subjects (inherited down the tree), calendar (ADR-0030, ADR-0032, ADR-0033) |
+| 4. Students | **Done.** Admission (with lateral entry), profile with optional and sensitive details, guardians (shared by siblings), documents, placements as periods with a timeline, change section / branch, outgoing students and re-admission, promotion of a branch, a section or chosen students (with undo), CSV import into a chosen section with import records, automatic or typed admission numbers, top rankers (ADR-0020, ADR-0023, ADR-0030, ADR-0031, ADR-0034) |
+| 5. Attendance | **Done** as an independent module (ADR-0021, ADR-0034, ADR-0039): daily and period-wise marking, bulk marking, lock with override, settings per branch, working-day exceptions, shifts, staff check-in, leave with approval, CSV import, biometric devices (JSON API and ZKTeco / eSSL iclock), low-attendance alerts, reports in CSV / Excel / PDF, dashboards per role and for the super admin. Later: SMS / email providers for alerts, a class teacher link |
+| 6. Portal | **In progress.** Part 1 done: parent and student logins linked to records, a parent sees all their children, details and attendance (ADR-0022). Later: phone login, consent, notices |
+| Evaluation (from v2, built early) | **Done.** Exam types, exams for a part of the structure, marks by hand and by CSV, results with ranks, lock / unlock (ADR-0035); syllabus chapters, grading schemes, report card PDFs, overviews, results in the portal (ADR-0037). Later: a Unicode font for Telugu / Hindi names on report cards |
+| Password reset | **Done.** An admin issues a temporary password (ADR-0036). Later: "forgot password" by email |
+| 7. Importer and pilot | Not started |
 
-**Next: architecture migration** ([ADR-0024](adr/0024-microservices-and-tenant-sharding.md), proposed). M0 Docker, gateway and logging → M1 tenant sharding (with a load test) → M2 Tenant and Identity services, including password reset. Then Files, events and Audit, Attendance, Students and Academic, and Portal become services one by one.
+### Order of work (ADR-0038)
+
+1. **Password reset:** an admin sets a temporary password for a user they manage (the forced change already exists); "forgot password" by email once a mail provider is chosen.
+2. **Period-wise attendance** (Phase 5, part 2). Done (ADR-0039).
+3. **Biometric attendance** (Phase 5, part 3). Done for the JSON API and ZKTeco / eSSL iclock devices (ADR-0039); other models when the first institutions name them.
+4. **Importer and pilot** (Phase 7).
+5. **Architecture migration** ([ADR-0024](adr/0024-microservices-and-tenant-sharding.md)). The owner asked for it before the importer and pilot. **Services done** ([ADR-0040](adr/0040-services-now-sharding-next.md), 2026-12-04): gateway, Tenant, Identity, Academic, Students, Attendance, Evaluation, Files, Audit and Portal, each with its own database, the API unchanged. **Next:** tenant sharding (with a load test), then the importer and pilot.
+
+ADR-0040 describes how the backend is built today; inside each service ADR-0015's patterns still apply.
 
 The original plan per phase is below; where it names Docker, Redis, Keycloak or outbox, see ADR-0015.
 
@@ -36,6 +47,7 @@ The original plan per phase is below; where it names Docker, Redis, Keycloak or 
 |---|---|
 | Hosting provider (DigitalOcean or AWS) and region | Phase 7 |
 | Product name and domain | Phase 7 |
-| Biometric device brands and models used by the first institutions | Phase 5 |
+| Biometric device brands beyond ZKTeco / eSSL used by the first institutions | Pilot |
+| SMS and email providers for attendance alerts | Pilot |
 | SMS / WhatsApp provider | v2 |
 | Payment gateway | v2 |

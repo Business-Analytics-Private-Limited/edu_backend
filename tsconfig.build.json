@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src"],
-  "exclude": ["node_modules", "dist", "test", "prisma", "**/*.spec.ts"]
+  "include": ["apps/*/src", "libs/*/src"],
+  "exclude": ["node_modules", "dist", "test", "prisma", "**/*.spec.ts", "libs/*/src/testing"]
 }

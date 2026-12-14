@@ -1,0 +1,47 @@
+// =================================================================================================
+// FILES SERVICE DATABASE (ADR-0023, ADR-0040): the details of every stored file. The bytes are
+// in the storage folder (STORAGE_DIR), never in the database.
+// How to change it: see apps/audit/prisma/schema.prisma.
+// =================================================================================================
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../node_modules/@eduplatform/prisma-files"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+model StoredFile {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  originalName   String   @map("original_name")
+  mimeType       String   @map("mime_type")
+  sizeBytes      Int      @map("size_bytes")
+  /// SHA-256 of the content, to spot duplicates and check integrity.
+  sha256         String
+  storageKey     String   @unique @map("storage_key")
+  createdBy      String   @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([organizationId])
+  @@map("stored_files")
+}
+
+/// Events waiting to be sent to other services (every service has this table; ADR-0040).
+model OutboxEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  name        String
+  payload     Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz
+  attempts    Int       @default(0)
+  lastTriedAt DateTime? @map("last_tried_at") @db.Timestamptz
+  lastError   String?   @map("last_error")
+
+  @@index([sentAt, createdAt])
+  @@map("outbox_events")
+}

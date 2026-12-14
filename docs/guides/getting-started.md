@@ -1,4 +1,6 @@
-# Getting started (Windows, no Docker)
+# Getting started (Windows, without Docker)
+
+With Docker Desktop instead: `docker compose up --build`, then step 4.
 
 ## 1. Install once
 
@@ -22,18 +24,20 @@ Open `.env` and put your PostgreSQL password in `DATABASE_ADMIN_URL`:
 DATABASE_ADMIN_URL=postgres://postgres:<your password>@localhost:5432/postgres
 ```
 
-This superuser connection is only used by `npm run db:setup` and the tests, to create the database and roles. The app itself connects with the limited role `edu_app`.
+This superuser connection is only used by `npm run db:setup` and the tests, to create the databases and roles. The services connect with the limited role `edu_app`, each to its own database (`DATABASE_URL` names the base, `eduplatform`; the Students service uses `eduplatform_students`, and so on).
+
+Also set `INTERNAL_SECRET` (another long random text): the gateway and the services sign the "who is calling" header with it.
 
 Also change `JWT_SECRET` to a long random text.
 
 ## 3. First run
 
 ```sh
-npm install         # downloads libraries (one node_modules folder)
-npm run db:setup    # creates roles edu_owner / edu_app and the database "eduplatform"
-npm run db:migrate  # creates the tables
+npm install         # downloads libraries (one node_modules folder), builds the database clients
+npm run db:setup    # creates roles edu_owner / edu_app and one database per service (eduplatform_tenant, …)
+npm run db:migrate  # creates the tables in every service's database
 npm run db:seed     # module list + the first super admin (SEED_SUPER_ADMIN_* in .env)
-npm run dev         # API on http://localhost:3000
+npm run dev         # every service and the gateway; the API on http://localhost:3000
 ```
 
 ## 4. Try it
@@ -56,13 +60,13 @@ The token is kept when the page reloads. Super admin routes need the super admin
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Runs the API, restarts on save |
-| `npm run test` | Unit tests |
+| `npm run dev` | Runs every service and the gateway, restarts on save |
+| `npm run test` | Unit tests (`npm run test:cov` with coverage) |
 | `npm run test:e2e` | End-to-end tests (temporary database, deleted afterwards) |
 | `npm run lint`, `npm run typecheck`, `npm run format` | Checks and formatting |
-| `npm run db:studio` | Browse the database in the browser |
+| `npm run db:studio -- students` | Browse one service's database in the browser |
 
-Before you push: `npm run lint && npm run typecheck && npm run test && npm run test:e2e`.
+Before you push: `npm run lint && npm run typecheck && npm run test:cov && npm run test:e2e`.
 
 ## Troubleshooting
 
@@ -75,3 +79,5 @@ Before you push: `npm run lint && npm run typecheck && npm run test && npm run t
 | A list is always empty | The query isn't inside `prisma.forOrganization(...)`: row security hides everything. That's the safety net working |
 | 403 "has no access rule" | The endpoint is missing an access decorator (`@RequirePermission(...)` etc.) |
 | Port 3000 in use | Stop the other process, or set `PORT` in `.env` |
+| A port 3101–3109 in use | Stop the other process, or move that service, e.g. `STUDENTS_URL=http://localhost:3204` |
+| 503 "The … service is not available" | That service isn't running or crashed: see its lines in the `npm run dev` output; `GET /api/v1/health` lists which one |

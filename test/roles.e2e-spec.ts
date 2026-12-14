@@ -7,8 +7,9 @@
  */
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { PredefinedRolesService } from '../src/modules/roles/predefined-roles.service';
+import { PredefinedRolesService } from '../apps/identity/src/modules/roles/predefined-roles.service';
 import { createOrganization, createTestApp, loginSuperAdmin, loginUser } from './helpers';
+import { fromService } from './platform';
 
 interface Role {
   id: string;
@@ -99,7 +100,7 @@ describe('Predefined roles changed by an organization', () => {
 
   it('a restart keeps customized permissions', async () => {
     const before = (await principalOf(adminA)).permissions;
-    await app.get(PredefinedRolesService).onApplicationBootstrap();
+    await fromService('identity', PredefinedRolesService).onApplicationBootstrap();
     expect((await principalOf(adminA)).permissions).toEqual(before);
   });
 

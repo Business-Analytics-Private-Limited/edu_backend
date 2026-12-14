@@ -1,9 +1,9 @@
 # ADR-0024: Move to microservices, with tenants spread over several databases
 
-Status: Proposed
+Status: Accepted. Services done on 2026-12-04 (ADR-0040); tenant sharding (decision 2) is next
 Date: 2026-10-01
 
-When accepted, this supersedes ADR-0015 (one NestJS app, one database) and ADR-0012 (no Docker). Everything else in ADR-0015 still applies inside each service: NestJS feature folders, Prisma, class-validator DTOs, Swagger from the code, Jest tests, and plain, readable code.
+When M0 starts, this supersedes ADR-0015 (one NestJS app, one database) and ADR-0012 (no Docker). Everything else in ADR-0015 still applies inside each service: NestJS feature folders, Prisma, class-validator DTOs, Swagger from the code, Jest tests, and plain, readable code.
 
 To avoid confusion with the product roadmap's phases (doc 6), the migration steps here are called **M0, M1, M2, …**
 

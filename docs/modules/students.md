@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Built** |
-| Code | `src/modules/students/` |
+| Code | `apps/students/src/modules/students/` (Students service); documents in the same folder, files kept by the Files service |
 | Tables | `students`, `student_status_changes`, `guardians`, `student_guardians`, `enrolments`, `admission_sequences`, `promotion_runs`, `import_runs`, `document_types`, `student_documents`; `organizations.admission_numbering`, `admission_no_pattern` |
 | Decisions | ADR-0020, ADR-0030 (branches, placements as periods, outgoing students, import into a section, admission numbering), ADR-0031 (details and their rules, sensitive details, import records, top rankers), ADR-0034 (promote chosen students or a whole section; add a missing next-year section from the promotion page) |
 | Switched on by | the super admin, per organization (module key `students`, needs `academic`) |
