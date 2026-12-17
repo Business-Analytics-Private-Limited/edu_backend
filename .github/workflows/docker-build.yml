@@ -1,4 +1,3 @@
-
 name: Build and Publish Backend Docker Image
 
 on:
