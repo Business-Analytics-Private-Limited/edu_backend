@@ -1,7 +1,10 @@
+
 node_modules
 dist
 coverage
 storage
+.git
 .env
 .env.*
-.git
+!.env.example
+npm-debug.log*
