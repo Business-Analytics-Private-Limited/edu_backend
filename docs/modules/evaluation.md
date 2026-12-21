@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **Built**: part 1 (ADR-0035) and part 2 (ADR-0037): syllabus, grades, report cards, overviews, portal results |
+| Status | **Built**: part 1 (ADR-0035), part 2 (ADR-0037): syllabus, grades, report cards, overviews, portal results; intermediate (+2) colleges (ADR-0041): exam type patterns, negative marks, optional pass marks, subject ranks |
 | Code | `apps/evaluation/src/modules/evaluation/` (Evaluation service) |
-| Tables | `exam_types`, `exams`, `exam_subjects`, `exam_marks`, `marks_uploads`, `grading_schemes`, `grading_bands`, `report_card_settings` (and `chapters` in Academic) |
-| Decisions | [ADR-0035](../adr/0035-evaluation-exams-and-marks.md), [ADR-0037](../adr/0037-evaluation-syllabus-grades-report-cards.md) |
+| Tables | `exam_types`, `exam_type_subjects`, `exams`, `exam_subjects`, `exam_marks`, `marks_uploads`, `grading_schemes`, `grading_bands`, `report_card_settings` (and `chapters` in Academic) |
+| Decisions | [ADR-0035](../adr/0035-evaluation-exams-and-marks.md), [ADR-0037](../adr/0037-evaluation-syllabus-grades-report-cards.md), [ADR-0041](../adr/0041-evaluation-for-intermediate-colleges.md) |
 | Switched on by | the super admin, per organization (module key `evaluation`, needs `academic` and `students`) |
 
 ## In plain words
@@ -103,3 +103,21 @@
 | GET | `/portal/students/:id/exams[/:examId[/report-card]]` | portal login linked to the student |
 
 Rules tested in `test/evaluation-part2.e2e-spec.ts`.
+
+## Intermediate (+2) colleges (ADR-0041)
+
+- **Exam type patterns:** an exam type may keep its usual subjects with maximum and optional pass marks (MAINS = Physics, Chemistry, Maths, 100 each, no pass marks) and whether marks may be below zero. A new exam without a subject list takes the pattern, keeping the subjects the chosen part has; the New exam form pre-fills from it.
+- **Negative marks:** in such an exam a mark may be below zero, down to minus the maximum. Can't be switched off while a mark below zero is entered.
+- **Optional pass marks:** a subject without pass marks never fails (absent = 0). A student with no subject that has pass marks gets **COMPLETE** instead of PASS (summary: `complete`).
+- **Subject ranks:** results give `subjectRanks` (subject id -> rank over the whole exam, ties 1, 2, 2, 4).
+- **Old mark sheets:** `ADM_No`, "Physics Marks" are understood; branch, section, stream, student type, a subject's "out of" / "rank", total, out of, total rank, percent ... are ignored without a warning.
+
+| Method | Path | What changed |
+|---|---|---|
+| GET | `/exam-types` | each type has `negativeMarks` and `subjects` (its pattern: `subjectId`, `code`, `name`, `maxMarks`, `passMarks`) |
+| POST / PATCH | `/exam-types[/:id]` | accept `negativeMarks` and `subjects: [{ subjectId, maxMarks, passMarks? }]` (PATCH replaces the list) |
+| POST | `/exams` | `subjects` optional (from the pattern), `negativeMarks` optional (from the type); `passMarks` optional per subject |
+| PATCH | `/exams/:id` | `negativeMarks` |
+| GET | `/exams/:id/results` | `result` may be `COMPLETE`; `subjectRanks` per student; `summary.complete` |
+
+Rules tested in `test/evaluation-intermediate.e2e-spec.ts` and `exams.spec.ts`.

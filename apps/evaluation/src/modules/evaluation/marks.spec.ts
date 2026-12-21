@@ -2,10 +2,10 @@
  * Unit tests for the pure helpers of the marks service: reading one CSV value, a student's
  * result, and ranks with ties. Fast, no database (the e2e tests cover the endpoints).
  */
-import { rank, readMark, resultOf } from './marks.service';
+import { rank, readMark, resultOf, subjectOfHeading } from './marks.service';
 import type { ExamSubjectInfo } from './exams.service';
 
-const subject = (code: string, maxMarks: number, passMarks: number): ExamSubjectInfo => ({
+const subject = (code: string, maxMarks: number, passMarks: number | null): ExamSubjectInfo => ({
   examSubjectId: `es-${code}`,
   subjectId: code,
   code,
@@ -38,7 +38,10 @@ describe('readMark', () => {
   it('refuses what is not a mark, too many decimals, negatives and marks above the maximum', () => {
     expect(() => readMark('x', MAT)).toThrow('MAT "x" is not a mark');
     expect(() => readMark('10.555', MAT)).toThrow(/not a mark/);
-    expect(() => readMark('-5', MAT)).toThrow(/not a mark/);
+    expect(() => readMark('-5', MAT)).toThrow(
+      'MAT -5 is below zero (this exam has no negative marks)',
+    );
+    expect(() => readMark('--5', MAT)).toThrow(/not a mark/);
     expect(() => readMark('51', PHY)).toThrow('PHY 51 is above the maximum of 50');
   });
 });
@@ -103,6 +106,64 @@ describe('resultOf', () => {
       complete: false,
     });
     expect(resultOf([MAT, PHY], cells([['MAT', 'PRESENT', 10]])).result).toBe('FAIL');
+  });
+});
+
+// Intermediate (+2) exams, ADR-0041: negative marks, no pass marks, old sheet headings.
+const MAINS_PHY = subject('PHY', 100, null);
+const MAINS_CHE = subject('CHE', 100, null);
+
+describe('readMark with negative marks', () => {
+  it('reads a mark below zero, down to minus the maximum', () => {
+    expect(readMark('-4', MAINS_PHY, true)).toEqual({ status: 'PRESENT', marks: -4 });
+    expect(readMark('-100', MAINS_PHY, true)).toEqual({ status: 'PRESENT', marks: -100 });
+    expect(() => readMark('-101', MAINS_PHY, true)).toThrow(
+      'PHY -101 is below the lowest possible mark of -100',
+    );
+  });
+});
+
+describe('resultOf without pass marks', () => {
+  const cells = (entries: [string, 'PRESENT' | 'ABSENT' | 'EXEMPT', number | null][]) =>
+    new Map(entries.map(([id, status, marks]) => [id, { status, marks }]));
+
+  it('is COMPLETE (never PASS or FAIL) and counts negative marks in the total', () => {
+    expect(
+      resultOf(
+        [MAINS_PHY, MAINS_CHE],
+        cells([
+          ['PHY', 'PRESENT', -8],
+          ['CHE', 'ABSENT', null],
+        ]),
+      ),
+    ).toEqual({ total: -8, maxTotal: 200, percentage: -4, result: 'COMPLETE', complete: true });
+  });
+
+  it('still fails a subject that has pass marks', () => {
+    expect(
+      resultOf(
+        [MAINS_PHY, MAT],
+        cells([
+          ['PHY', 'PRESENT', 0],
+          ['MAT', 'PRESENT', 20],
+        ]),
+      ).result,
+    ).toBe('FAIL');
+  });
+});
+
+describe('subjectOfHeading', () => {
+  const physics = { ...MAINS_PHY, name: 'Physics' };
+  const mathsB = { ...subject('MB', 75, 27), name: 'Maths B' };
+  it('reads a subject by code or name, also with "Marks" after it', () => {
+    expect(subjectOfHeading('PHY', [physics])).toBe(physics);
+    expect(subjectOfHeading('Physics Marks', [physics])).toBe(physics);
+    expect(subjectOfHeading('mathsB', [physics, mathsB])).toBe(mathsB);
+  });
+  it('skips the "out of" and "rank" columns of a subject, and knows nothing else', () => {
+    expect(subjectOfHeading('Physics Out Of', [physics])).toBeNull();
+    expect(subjectOfHeading('physics_rank', [physics])).toBeNull();
+    expect(subjectOfHeading('Biology', [physics])).toBeUndefined();
   });
 });
 

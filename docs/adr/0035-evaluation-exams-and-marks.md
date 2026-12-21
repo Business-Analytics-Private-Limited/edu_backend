@@ -1,6 +1,6 @@
 # ADR-0035: Evaluation, part 1: exam types, exams with subjects, marks entry and CSV upload
 
-Status: Accepted
+Status: Accepted; amended by ADR-0041 (optional pass marks, negative marks, exam type patterns)
 Date: 2026-11-25
 
 Adds the Evaluation module (v2 scope, "Exams and results"). Part 2 adds grading schemes, report cards and overviews on top of this.

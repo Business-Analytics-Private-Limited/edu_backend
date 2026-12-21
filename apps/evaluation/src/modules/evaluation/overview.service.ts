@@ -8,7 +8,9 @@
  * with the results screen and the report cards.
  *
  * Definitions:
- *   - pass % = passed / (passed + failed); students with marks missing are left out;
+ *   - pass % = passed / (passed + failed); students with marks missing are left out; an exam
+ *     without pass marks (ADR-0041) has no pass %, and its weakest subjects are those with the
+ *     lowest average %;
  *   - average % = the mean of the students' percentages (complete results only);
  *   - a subject's average % counts ABSENT as 0 and leaves EXEMPT out.
  */
@@ -72,7 +74,8 @@ export class OverviewService {
           const marks = cell.status === 'ABSENT' ? 0 : (cell.marks ?? 0);
           sum += (marks / s.maxMarks) * 100;
           counted++;
-          if (cell.status === 'PRESENT' && marks >= s.passMarks) passed++;
+          // A subject without pass marks has no pass percentage (ADR-0041).
+          if (cell.status === 'PRESENT' && s.passMarks !== null && marks >= s.passMarks) passed++;
           if (cell.status === 'PRESENT' && (highest === null || marks > highest)) highest = marks;
         }
         return {
@@ -82,7 +85,7 @@ export class OverviewService {
           maxMarks: s.maxMarks,
           students: counted,
           averagePercentage: counted ? round(sum / counted) : null,
-          passPercentage: counted ? round((passed / counted) * 100) : null,
+          passPercentage: counted && s.passMarks !== null ? round((passed / counted) * 100) : null,
           highest,
         };
       });
@@ -104,13 +107,7 @@ export class OverviewService {
         }),
         bySection: byKey((r) => ({ id: r.classId, label: ctx.tree.label(r.classId) })),
         subjects,
-        weakSubjects: [...subjects]
-          .filter((s) => s.passPercentage !== null)
-          .sort(
-            (a, b) =>
-              a.passPercentage! - b.passPercentage! || a.averagePercentage! - b.averagePercentage!,
-          )
-          .slice(0, 3),
+        weakSubjects: weakest(subjects),
         gradeSpread,
       };
     });
@@ -148,6 +145,7 @@ export class OverviewService {
             passed: s.passed,
             failed: s.failed,
             incomplete: s.incomplete,
+            complete: s.complete,
             passPercentage: s.passPercentage,
             averagePercentage: s.averagePercentage,
           });
@@ -167,6 +165,28 @@ function visibleRows(ctx: ExamContext, rows: Row[], actor: CurrentUser) {
       .map((s) => s.id),
   );
   return rows.filter((r) => allowed.has(r.classId));
+}
+
+/**
+ * The three weakest subjects: by pass %, or by average % when no subject has pass marks (an
+ * intermediate college's competitive exam, ADR-0041).
+ */
+function weakest<T extends { passPercentage: number | null; averagePercentage: number | null }>(
+  subjects: T[],
+): T[] {
+  const withPass = subjects.filter((s) => s.passPercentage !== null);
+  if (withPass.length > 0) {
+    return withPass
+      .sort(
+        (a, b) =>
+          a.passPercentage! - b.passPercentage! || a.averagePercentage! - b.averagePercentage!,
+      )
+      .slice(0, 3);
+  }
+  return subjects
+    .filter((s) => s.averagePercentage !== null)
+    .sort((a, b) => a.averagePercentage! - b.averagePercentage!)
+    .slice(0, 3);
 }
 
 /** Counts, pass %, average % and the top three of a group of students. */
@@ -189,7 +209,9 @@ function summaryOf(rows: Row[], examRank: Map<string, number>) {
     students: rows.length,
     passed,
     failed,
-    incomplete: rows.length - passed - failed,
+    incomplete: rows.filter((r) => r.result === 'INCOMPLETE').length,
+    /** All marks in, in an exam without pass marks (ADR-0041). */
+    complete: rows.filter((r) => r.result === 'COMPLETE').length,
     passPercentage: passed + failed > 0 ? round((passed / (passed + failed)) * 100) : null,
     averagePercentage: average(percentages),
     highestPercentage: percentages.length ? Math.max(...percentages) : null,

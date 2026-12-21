@@ -45,14 +45,36 @@ model ExamType {
   description    String?
   isActive       Boolean  @default(true) @map("is_active")
   sortOrder      Int      @default(0) @map("sort_order")
+  /// Marks may go below zero (negative marking, e.g. JEE Main / Advanced). Copied to new exams.
+  negativeMarks  Boolean  @default(false) @map("negative_marks")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  exams Exam[]
+  exams    Exam[]
+  subjects ExamTypeSubject[]
 
   @@unique([organizationId, name])
   @@unique([organizationId, code])
   @@map("exam_types")
+}
+
+/// The pattern of an exam type (ADR-0041): its usual subjects with maximum and pass marks, e.g.
+/// MAINS = Physics 100, Chemistry 100, Maths 100. A new exam of the type starts with them.
+model ExamTypeSubject {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  examTypeId     String   @map("exam_type_id") @db.Uuid
+  /// Plain id of the subject (Academic module).
+  subjectId      String   @map("subject_id") @db.Uuid
+  maxMarks       Decimal  @map("max_marks") @db.Decimal(6, 2)
+  /// Empty = no pass mark: the subject only gets marks and ranks (competitive exams).
+  passMarks      Decimal? @map("pass_marks") @db.Decimal(6, 2)
+  sortOrder      Int      @default(0) @map("sort_order")
+
+  examType ExamType @relation(fields: [examTypeId], references: [id], onDelete: Cascade)
+
+  @@unique([examTypeId, subjectId])
+  @@map("exam_type_subjects")
 }
 
 /// One exam: its type, year, dates, and the part of the structure (and branch) it is for.
@@ -72,6 +94,8 @@ model Exam {
   status          ExamStatus @default(OPEN)
   /// The grades used on results and report cards; empty = the organization's default scheme.
   gradingSchemeId String?    @map("grading_scheme_id") @db.Uuid
+  /// Marks may go below zero (negative marking), down to minus the subject's maximum (ADR-0041).
+  negativeMarks   Boolean    @default(false) @map("negative_marks")
   createdBy       String     @map("created_by") @db.Uuid
   createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz
@@ -95,7 +119,8 @@ model ExamSubject {
   /// Plain id of the subject (Academic module).
   subjectId      String    @map("subject_id") @db.Uuid
   maxMarks       Decimal   @map("max_marks") @db.Decimal(6, 2)
-  passMarks      Decimal   @map("pass_marks") @db.Decimal(6, 2)
+  /// Empty = no pass mark: no PASS / FAIL from this subject, only marks and ranks (ADR-0041).
+  passMarks      Decimal?  @map("pass_marks") @db.Decimal(6, 2)
   examDate       DateTime? @map("exam_date") @db.Date
   /// What the exam covers in this subject ("Ch 1-4, Trigonometry"); free text.
   portion        String?   @db.VarChar(300)
@@ -121,7 +146,7 @@ model ExamMark {
   classId        String     @map("class_id") @db.Uuid
   branchId       String     @map("branch_id") @db.Uuid
   status         MarkStatus
-  /// Set when PRESENT.
+  /// Set when PRESENT. Below zero only in an exam with negative marks.
   marks          Decimal?   @db.Decimal(6, 2)
   enteredBy      String     @map("entered_by") @db.Uuid
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz
