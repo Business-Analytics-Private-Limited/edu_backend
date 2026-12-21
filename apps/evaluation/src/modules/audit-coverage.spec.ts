@@ -8,6 +8,7 @@ import { describeAuditCoverage } from '@app/common/testing/audit-coverage';
 const ALLOWED: Record<string, string> = {
   'evaluation/exams.service.ts :: replaceSubjects': 'part of update exam, which logs',
   'evaluation/marks.service.ts :: writeMarks': 'part of save and upload marks, which log',
+  'evaluation/exam-types.service.ts :: savePattern': 'part of create / update exam type, which log',
   'evaluation/grading-schemes.service.ts :: clearDefault':
     'part of create / update grading scheme, which log',
 };

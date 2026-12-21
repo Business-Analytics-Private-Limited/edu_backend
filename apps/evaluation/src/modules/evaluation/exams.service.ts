@@ -18,6 +18,11 @@
  * (subjectOptions). Each section is then expected to have marks only in ITS subjects (see
  * subjectsBySection in exam-scope.ts, with its two fallbacks for half-finished set-ups).
  * Each subject may carry a "portion" note: what the exam covers ("Ch 1-4, Trigonometry").
+ *
+ * Intermediate (+2) exams (ADR-0041): a subject may have no pass marks (JEE, EAMCET, NEET: marks
+ * and ranks only); an exam may allow negative marks (down to minus the subject's maximum); and a
+ * new exam without a subject list takes its type's pattern (exam-types.service.ts), keeping the
+ * subjects the chosen part of the structure has.
  */
 import { StudentsClient } from '@app/common/clients/students.client';
 import { AcademicClient } from '@app/common/clients/academic.client';
@@ -30,6 +35,7 @@ import { Db, PrismaService } from '../../prisma/prisma.service';
 import { sectionLevel } from '@app/common/organization-types';
 import { AuditService } from '@app/common/audit/audit.service';
 import { assertBranchInUse } from '@app/common/academic/places';
+import type { ClassTree } from '@app/common/academic/class-tree';
 import {
   CreateExamDto,
   ExamsQuery,
@@ -62,7 +68,8 @@ export interface ExamSubjectInfo {
   code: string;
   name: string;
   maxMarks: number;
-  passMarks: number;
+  /** null = no pass mark: the subject gives no PASS / FAIL (ADR-0041). */
+  passMarks: number | null;
   examDate: string | null;
   portion: string | null;
   /** The syllabus chapters the exam covers in this subject (ADR-0037), in syllabus order. */
@@ -118,7 +125,7 @@ export async function examContext(
     code: subjectById.get(s.subjectId)?.code ?? '?',
     name: subjectById.get(s.subjectId)?.name ?? 'Deleted subject',
     maxMarks: Number(s.maxMarks),
-    passMarks: Number(s.passMarks),
+    passMarks: s.passMarks === null ? null : Number(s.passMarks),
     examDate: s.examDate ? iso(s.examDate) : null,
     portion: s.portion,
     chapters: chapterRows.filter((c) => s.chapterIds.includes(c.id)),
@@ -181,6 +188,7 @@ export class ExamsService {
         startsOn: iso(e.startsOn),
         endsOn: iso(e.endsOn),
         status: e.status,
+        negativeMarks: e.negativeMarks,
         subjectCount: _count.subjects,
         marksEntered: _count.marks,
       }));
@@ -230,6 +238,8 @@ export class ExamsService {
         startsOn: iso(exam.startsOn),
         endsOn: iso(exam.endsOn),
         status: exam.status,
+        /** Marks may go below zero (negative marking, ADR-0041). */
+        negativeMarks: exam.negativeMarks,
         /** The grades used (the exam's own, or the default); `own` = chosen for this exam. */
         gradingScheme: scheme
           ? { id: scheme.id, name: scheme.name, own: exam.gradingSchemeId !== null }
@@ -339,7 +349,7 @@ export class ExamsService {
       const place: Place = { branchId };
       assertCan(actor, 'evaluation.exam.create', place);
       if (branchId) await assertBranchInUse(this.academic, organizationId, branchId);
-      await this.checkType(db, organizationId, dto.examTypeId);
+      const type = await this.checkType(db, organizationId, dto.examTypeId);
       const year = await this.checkDates(
         db,
         organizationId,
@@ -358,7 +368,10 @@ export class ExamsService {
           `There are no active sections under ${tree.label(dto.classId)}${branchId ? ' at this branch' : ''}`,
         );
       }
-      await this.checkSubjects(db, organizationId, dto.subjects, dto.startsOn, dto.endsOn);
+      const subjects =
+        dto.subjects ??
+        (await this.subjectsFromPattern(organizationId, tree, sections, type.subjects, type.name));
+      await this.checkSubjects(db, organizationId, subjects, dto.startsOn, dto.endsOn);
       if (dto.gradingSchemeId) await this.checkScheme(db, organizationId, dto.gradingSchemeId);
 
       const exam = await db.exam.create({
@@ -372,8 +385,9 @@ export class ExamsService {
           startsOn: day(dto.startsOn),
           endsOn: day(dto.endsOn),
           gradingSchemeId: dto.gradingSchemeId ?? null,
+          negativeMarks: dto.negativeMarks ?? type.negativeMarks,
           createdBy: actor.id,
-          subjects: { create: this.subjectRows(organizationId, dto.subjects) },
+          subjects: { create: this.subjectRows(organizationId, subjects) },
         },
       });
       await this.audit.log(db, actor, {
@@ -385,7 +399,8 @@ export class ExamsService {
           name: exam.name,
           year: year.name,
           appliesTo: tree.label(dto.classId),
-          subjects: dto.subjects.length,
+          subjects: subjects.length,
+          negativeMarks: exam.negativeMarks,
         },
       });
       return { id: exam.id, name: exam.name, sections: sections.length };
@@ -408,6 +423,15 @@ export class ExamsService {
           dto.startsOn ?? iso(exam.startsOn),
           dto.endsOn ?? iso(exam.endsOn),
         );
+      }
+      const negativeMarks = dto.negativeMarks ?? exam.negativeMarks;
+      if (!negativeMarks) {
+        const below = await db.examMark.count({ where: { examId: id, marks: { lt: 0 } } });
+        if (below > 0) {
+          throw new BadRequestException(
+            `${below} mark(s) below zero are entered: negative marks can't be switched off`,
+          );
+        }
       }
       if (dto.subjects) {
         await this.replaceSubjects(db, organizationId, exam, dto.subjects, {
@@ -434,6 +458,7 @@ export class ExamsService {
           name: dto.name?.trim(),
           startsOn: dto.startsOn ? day(dto.startsOn) : undefined,
           endsOn: dto.endsOn ? day(dto.endsOn) : undefined,
+          negativeMarks: dto.negativeMarks,
           // null = back to the organization's default scheme; undefined = unchanged.
           gradingSchemeId: dto.gradingSchemeId,
         },
@@ -492,10 +517,50 @@ export class ExamsService {
   // --- checks ------------------------------------------------------------------------------------
 
   private async checkType(db: Db, organizationId: string, examTypeId: string) {
-    const type = await db.examType.findFirst({ where: { id: examTypeId, organizationId } });
+    const type = await db.examType.findFirst({
+      where: { id: examTypeId, organizationId },
+      include: { subjects: { orderBy: { sortOrder: 'asc' } } },
+    });
     if (!type) throw new BadRequestException('Exam type not found');
     if (!type.isActive)
       throw new BadRequestException(`The exam type "${type.name}" is switched off`);
+    return type;
+  }
+
+  /**
+   * A new exam without a subject list: the type's pattern, keeping the subjects that the exam's
+   * sections have (attached to a section or a class above it). When none of the sections has
+   * subjects attached yet, the whole pattern.
+   */
+  private async subjectsFromPattern(
+    organizationId: string,
+    tree: ClassTree,
+    sections: ExamSection[],
+    pattern: { subjectId: string; maxMarks: Prisma.Decimal; passMarks: Prisma.Decimal | null }[],
+    typeName: string,
+  ): Promise<ExamSubjectDto[]> {
+    if (pattern.length === 0) {
+      throw new BadRequestException(
+        `Choose the subjects: the exam type "${typeName}" has no subjects in its pattern`,
+      );
+    }
+    const links = await this.academic.classSubjects(organizationId);
+    const attached = new Set<string>();
+    for (const section of sections) {
+      const pathIds = new Set(tree.path(section.id).map((c) => c.id));
+      for (const l of links) if (pathIds.has(l.classId)) attached.add(l.subjectId);
+    }
+    const kept = attached.size === 0 ? pattern : pattern.filter((p) => attached.has(p.subjectId));
+    if (kept.length === 0) {
+      throw new BadRequestException(
+        `None of the subjects of "${typeName}" is taught in ${tree.label(sections[0].id)}: choose the subjects`,
+      );
+    }
+    return kept.map((p) => ({
+      subjectId: p.subjectId,
+      maxMarks: Number(p.maxMarks),
+      passMarks: p.passMarks === null ? null : Number(p.passMarks),
+    }));
   }
 
   private async checkScheme(db: Db, organizationId: string, id: string) {
@@ -546,7 +611,7 @@ export class ExamsService {
       throw new BadRequestException(`Switched-off subject: ${off.map((s) => s.name).join(', ')}`);
     const byId = new Map(found.map((s) => [s.id, s]));
     for (const s of subjects) {
-      if (s.passMarks > s.maxMarks) {
+      if (s.passMarks != null && s.passMarks > s.maxMarks) {
         throw new BadRequestException(
           `${byId.get(s.subjectId)!.name}: pass marks are above the maximum marks`,
         );
@@ -583,7 +648,7 @@ export class ExamsService {
       organizationId,
       subjectId: s.subjectId,
       maxMarks: s.maxMarks,
-      passMarks: s.passMarks,
+      passMarks: s.passMarks ?? null,
       examDate: s.examDate ? day(s.examDate) : null,
       portion: s.portion?.trim() || null,
       chapterIds: s.chapterIds ?? [],
@@ -616,6 +681,7 @@ export class ExamsService {
       const highest = await db.examMark.aggregate({
         where: { examSubjectId: current.id },
         _max: { marks: true },
+        _min: { marks: true },
         _count: true,
       });
       if (!next) {
@@ -629,11 +695,16 @@ export class ExamsService {
           `A mark of ${Number(highest._max.marks)} is already entered: the maximum can't be ${next.maxMarks}`,
         );
       }
+      if (highest._min.marks !== null && Number(highest._min.marks) < -next.maxMarks) {
+        throw new BadRequestException(
+          `A mark of ${Number(highest._min.marks)} is already entered: the maximum can't be ${next.maxMarks}`,
+        );
+      }
       await db.examSubject.update({
         where: { id: current.id },
         data: {
           maxMarks: next.maxMarks,
-          passMarks: next.passMarks,
+          passMarks: next.passMarks ?? null,
           examDate: next.examDate ? day(next.examDate) : null,
           portion: next.portion?.trim() || null,
           chapterIds: next.chapterIds ?? [],
@@ -649,7 +720,7 @@ export class ExamsService {
           examId: exam.id,
           subjectId: s.subjectId,
           maxMarks: s.maxMarks,
-          passMarks: s.passMarks,
+          passMarks: s.passMarks ?? null,
           examDate: s.examDate ? day(s.examDate) : null,
           portion: s.portion?.trim() || null,
           chapterIds: s.chapterIds ?? [],

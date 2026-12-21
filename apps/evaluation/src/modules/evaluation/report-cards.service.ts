@@ -358,9 +358,11 @@ export class ReportCardsService {
             passMarks: s.passMarks,
             marks,
             grade: (r.subjectGrades as Record<string, string>)[s.subjectId] ?? null,
+            // A subject without pass marks can't be failed (ADR-0041).
             failed:
-              cell?.status === 'ABSENT' ||
-              (cell?.status === 'PRESENT' && (cell.marks ?? 0) < s.passMarks),
+              s.passMarks !== null &&
+              (cell?.status === 'ABSENT' ||
+                (cell?.status === 'PRESENT' && (cell.marks ?? 0) < s.passMarks)),
           };
         }),
         total: r.total,

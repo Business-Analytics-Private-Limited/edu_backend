@@ -1,7 +1,8 @@
 /**
  * Unit tests of the Evaluation module, part 1 (ADR-0035, ADR-0037) on an in-memory database:
  * exam types, grading schemes, exams (who sees and changes them, dates, subjects, chapters),
- * entering and uploading marks, and results with ranks and grades.
+ * entering and uploading marks, and results with ranks and grades; intermediate (+2) exams
+ * (ADR-0041): exam type patterns, negative marks, no pass marks, subject ranks, old sheets.
  */
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { AuditService } from '@app/common/audit/audit.service';
@@ -17,7 +18,15 @@ import {
   SECTION_B,
   YEAR,
 } from '@app/common/testing/academic-world';
-import { BRANCH, fake, fakePrisma, ORG, OTHER_BRANCH, staff } from '@app/common/testing/fakes';
+import {
+  BRANCH,
+  fake,
+  fakePrisma,
+  ORG,
+  OTHER_BRANCH,
+  OTHER_ORG,
+  staff,
+} from '@app/common/testing/fakes';
 import { memoryDb, schemaOf } from '@app/common/testing/memory-db';
 import { ExamTypesService } from './exam-types.service';
 import { ExamsService } from './exams.service';
@@ -146,7 +155,7 @@ function setup() {
     identity,
     exams,
     marks,
-    types: new ExamTypesService(prisma as never, audit),
+    types: new ExamTypesService(prisma as never, audit, world.academic),
     schemes: new GradingSchemesService(prisma as never, audit),
   };
 }
@@ -995,6 +1004,7 @@ describe('MarksService: results', () => {
       passed: 2,
       failed: 1,
       incomplete: 1,
+      complete: 0,
       averagePercentage: 73.33,
     });
     expect(results.gradingScheme).toMatchObject({ name: 'CBSE' });
@@ -1015,3 +1025,160 @@ describe('MarksService: results', () => {
 });
 
 // The refusals above are BadRequestExceptions; the import keeps the type for readers.
+
+// --- Intermediate (+2) exams, ADR-0041 ------------------------------------------------------------
+
+describe('Intermediate exams: patterns, negative marks, no pass marks, subject ranks', () => {
+  /** A MAINS type: Maths and Science out of 100, no pass marks, negative marking. */
+  async function mains() {
+    const env = setup();
+    const type = await env.types.create(
+      ORG,
+      {
+        name: 'JEE Main',
+        code: 'mains',
+        negativeMarks: true,
+        subjects: [
+          { subjectId: SCIENCE, maxMarks: 100 },
+          { subjectId: MATHS, maxMarks: 100, passMarks: null },
+        ],
+      } as never,
+      admin,
+    );
+    const { id } = await env.exams.create(
+      ORG,
+      newExam({ examTypeId: type.id, name: 'Mains 1', subjects: undefined }),
+      admin,
+    );
+    return { ...env, typeId: type.id, examId: id };
+  }
+
+  it('keeps a pattern on the exam type and lists it with the subject names', async () => {
+    const env = await mains();
+    const listed = (await env.types.list(ORG, admin)).find((t) => t.code === 'MAINS')!;
+    expect(listed).toMatchObject({
+      negativeMarks: true,
+      subjects: [
+        { subjectId: SCIENCE, code: 'SCI', name: 'Science', maxMarks: 100, passMarks: null },
+        { subjectId: MATHS, code: 'MAT', maxMarks: 100, passMarks: null },
+      ],
+    });
+    // Replacing the pattern; an empty list clears it.
+    await env.types.update(ORG, env.typeId, { subjects: [] } as never, admin);
+    expect(env.db.rows.examTypeSubject).toHaveLength(0);
+    await expect(
+      env.types.update(
+        ORG,
+        env.typeId,
+        { subjects: [{ subjectId: MATHS, maxMarks: 50, passMarks: 60 }] } as never,
+        admin,
+      ),
+    ).rejects.toThrow('Mathematics: pass marks are above the maximum marks');
+    await expect(
+      env.types.update(
+        ORG,
+        env.typeId,
+        {
+          subjects: [
+            { subjectId: MATHS, maxMarks: 50 },
+            { subjectId: MATHS, maxMarks: 50 },
+          ],
+        } as never,
+        admin,
+      ),
+    ).rejects.toThrow('A subject appears twice');
+  });
+
+  it('creates an exam from the pattern, copying negative marks', async () => {
+    const env = await mains();
+    const exam = await env.exams.get(ORG, env.examId, admin);
+    expect(exam.negativeMarks).toBe(true);
+    expect(exam.subjects.map((s) => [s.code, s.maxMarks, s.passMarks])).toEqual([
+      ['SCI', 100, null],
+      ['MAT', 100, null],
+    ]);
+    // A type without a pattern needs the subjects.
+    await expect(
+      env.exams.create(ORG, newExam({ name: 'x', subjects: undefined }), admin),
+    ).rejects.toThrow('Choose the subjects: the exam type "Weekly test" has no subjects');
+  });
+
+  it('uploads an old +2 mark sheet with negative marks and its extra columns', async () => {
+    const env = await mains();
+    const result = await env.marks.upload(
+      ORG,
+      env.examId,
+      {
+        rows: [
+          {
+            ADM_No: 'A1',
+            branch_code: 'MAIN',
+            stream_sec: 'MPC-A',
+            'Mathematics Marks': '-4',
+            'Mathematics Out Of': '100',
+            'Mathematics Rank': '3',
+            SCI: '72',
+            total: '68',
+            out_of: '200',
+            total_rank: '2',
+            percent: '34',
+          },
+          { ADM_No: 'A2', 'Mathematics Marks': '-101', SCI: 'A' },
+          { ADM_No: 'B1', 'Mathematics Marks': '60', SCI: '30' },
+        ],
+      } as never,
+      admin,
+    );
+    expect(result).toMatchObject({ readyRows: 2, saved: 4, unknownColumns: [] });
+    expect(result.excluded.map((e) => e.reasons)).toEqual([
+      ['MAT -101 is below the lowest possible mark of -100'],
+    ]);
+
+    const results = await env.marks.results(ORG, env.examId, undefined, admin);
+    expect(
+      results.students.map((s) => [
+        s.admissionNo,
+        s.total,
+        s.result,
+        s.examRank,
+        s.subjectRanks[MATHS],
+        s.subjectRanks[SCIENCE],
+      ]),
+    ).toEqual([
+      ['B1', 90, 'COMPLETE', 1, 1, 2],
+      ['A1', 68, 'COMPLETE', 2, 2, 1],
+      ['N1', 0, 'INCOMPLETE', null, undefined, undefined],
+      ['A2', 0, 'INCOMPLETE', null, undefined, undefined],
+    ]);
+    expect(results.summary).toMatchObject({ passed: 0, failed: 0, complete: 2 });
+  });
+
+  it('takes a negative mark by hand only when the exam allows it', async () => {
+    const env = await mains();
+    const save = (examId: string, marks: number) =>
+      env.marks.save(
+        ORG,
+        examId,
+        {
+          sectionId: SECTION_A,
+          entries: [{ studentId: 'ravi', subjectId: MATHS, status: 'PRESENT', marks }],
+        } as never,
+        admin,
+      );
+    await expect(save(env.examId, -3)).resolves.toMatchObject({ saved: 1 });
+    // Negative marks can't be switched off while one is entered.
+    await expect(
+      env.exams.update(ORG, env.examId, { negativeMarks: false } as never, admin),
+    ).rejects.toThrow("1 mark(s) below zero are entered: negative marks can't be switched off");
+    // An ordinary exam refuses them.
+    const { id } = await env.exams.create(ORG, newExam({ name: 'Weekly 2' }), admin);
+    await expect(save(id, -3)).rejects.toThrow(
+      'Ravi, MAT: -3 is below zero (this exam has no negative marks)',
+    );
+  });
+
+  it("keeps another organization's patterns apart", async () => {
+    const env = await mains();
+    expect(await env.types.list(OTHER_ORG, admin)).toEqual([]);
+  });
+});

@@ -7,6 +7,7 @@
  * (total, percentage, grade, GPA, result, ranks); the grade key; signature lines; the footer note.
  */
 import PDFDocument from 'pdfkit';
+import type { ExamResult } from './marks.service';
 
 export interface ReportCardData {
   organizationName: string;
@@ -21,7 +22,8 @@ export interface ReportCardData {
   subjects: {
     name: string;
     maxMarks: number;
-    passMarks: number;
+    /** null = no pass mark (ADR-0041). */
+    passMarks: number | null;
     /** "78", "AB", "EX" or "" (not entered). */
     marks: string;
     grade: string | null;
@@ -30,7 +32,7 @@ export interface ReportCardData {
   total: number;
   maxTotal: number;
   percentage: number | null;
-  result: 'PASS' | 'FAIL' | 'INCOMPLETE';
+  result: ExamResult;
   grade: string | null;
   gradeRemark: string | null;
   gpa: number | null;
@@ -39,7 +41,13 @@ export interface ReportCardData {
   gradeKey: string | null;
 }
 
-const RESULT_WORDS = { PASS: 'Passed', FAIL: 'Not passed', INCOMPLETE: 'Marks incomplete' };
+const RESULT_WORDS: Record<ExamResult, string> = {
+  PASS: 'Passed',
+  FAIL: 'Not passed',
+  INCOMPLETE: 'Marks incomplete',
+  // No pass marks in the exam (ADR-0041): marks and ranks only.
+  COMPLETE: 'Marks complete',
+};
 
 /** One PDF with a page per card. */
 export function reportCardsPdf(cards: ReportCardData[]): Promise<Buffer> {
@@ -150,7 +158,13 @@ function drawCard(doc: PDFKit.PDFDocument, c: ReportCardData) {
   y += 22;
   for (const s of c.subjects) {
     row(
-      [s.name, fmt(s.maxMarks), fmt(s.passMarks), s.marks || '-', s.grade ?? ''],
+      [
+        s.name,
+        fmt(s.maxMarks),
+        s.passMarks === null ? '-' : fmt(s.passMarks),
+        s.marks || '-',
+        s.grade ?? '',
+      ],
       y,
       false,
       false,
