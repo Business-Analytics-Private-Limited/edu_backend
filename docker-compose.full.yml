@@ -1,0 +1,188 @@
+# The whole platform on one machine: PostgreSQL, the database setup step, every backend service,
+# the gateway, the web app and the super admin console.
+#
+#   cp .env.full.example .env        fill in every value (no defaults for passwords or secrets)
+#   docker compose -f docker-compose.full.yml up -d --build
+#
+# docker-compose.yml (the backend only, with development defaults) is unchanged; use it locally.
+#
+# Web and admin come from the images the frontend repository publishes (edu-web, edu-admin);
+# their Dockerfiles copy an already built app, so they are not built here. If the images are
+# private, run `docker login ghcr.io` first.
+#
+# The browser only talks to the web and admin servers. Those servers call the API by its Docker
+# name (API_URL=http://gateway:3000/api/v1), so the browser never needs to resolve "gateway".
+#
+# Login cookies are HTTPS-only in production: open the apps on http://localhost, or put HTTPS
+# (e.g. Nginx) in front of ports 3001 and 3003 on a server.
+
+x-backend: &backend
+  build: .
+  restart: unless-stopped
+  environment: &env
+    DATABASE_URL: postgres://edu_app:${EDU_APP_PASSWORD:?set EDU_APP_PASSWORD in .env}@postgres:5432/eduplatform
+    DIRECT_DATABASE_URL: postgres://edu_owner:${EDU_OWNER_PASSWORD:?set EDU_OWNER_PASSWORD in .env}@postgres:5432/eduplatform
+    JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+    INTERNAL_SECRET: ${INTERNAL_SECRET:?set INTERNAL_SECRET in .env}
+    SECRETS_KEY: ${SECRETS_KEY:?set SECRETS_KEY in .env}
+    TRUST_PROXY: ${TRUST_PROXY:-uniquelocal}
+    TENANT_URL: http://tenant:3101
+    IDENTITY_URL: http://identity:3102
+    ACADEMIC_URL: http://academic:3103
+    STUDENTS_URL: http://students:3104
+    ATTENDANCE_URL: http://attendance:3105
+    EVALUATION_URL: http://evaluation:3106
+    FILES_URL: http://files:3107
+    AUDIT_URL: http://audit:3108
+    PORTAL_URL: http://portal:3109
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  healthcheck:
+    test:
+      [
+        'CMD',
+        'node',
+        '-e',
+        "fetch('http://localhost:'+process.env.PORT_CHECK+'/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+      ]
+    interval: 15s
+    timeout: 5s
+    retries: 5
+
+# Web and admin check their login page, which needs no login.
+x-frontend-health: &frontend-health
+  interval: 15s
+  timeout: 5s
+  retries: 5
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'postgres']
+      interval: 5s
+      retries: 20
+
+  # Creates the roles and databases, gives the roles the passwords from .env, applies every
+  # service's migrations and seeds them, then stops. Safe to repeat on every start.
+  migrate:
+    build: .
+    environment:
+      <<: *env
+      DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/postgres
+      EDU_OWNER_PASSWORD: ${EDU_OWNER_PASSWORD:?set EDU_OWNER_PASSWORD in .env}
+      EDU_APP_PASSWORD: ${EDU_APP_PASSWORD:?set EDU_APP_PASSWORD in .env}
+      SEED_SUPER_ADMIN_EMAIL: ${SEED_SUPER_ADMIN_EMAIL:?set SEED_SUPER_ADMIN_EMAIL in .env}
+      SEED_SUPER_ADMIN_PASSWORD: ${SEED_SUPER_ADMIN_PASSWORD:?set SEED_SUPER_ADMIN_PASSWORD in .env}
+    command:
+      [
+        'sh',
+        '-c',
+        'node scripts/db-setup.mjs && node scripts/db-passwords.mjs && node scripts/db-migrate.mjs && node scripts/db-migrate.mjs --seed',
+      ]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  tenant:
+    <<: *backend
+    environment: { <<: *env, APP: tenant, PORT_CHECK: 3101 }
+  identity:
+    <<: *backend
+    environment: { <<: *env, APP: identity, PORT_CHECK: 3102, JWT_EXPIRES_IN: 8h }
+  academic:
+    <<: *backend
+    environment: { <<: *env, APP: academic, PORT_CHECK: 3103 }
+  students:
+    <<: *backend
+    environment: { <<: *env, APP: students, PORT_CHECK: 3104 }
+  attendance:
+    <<: *backend
+    environment: { <<: *env, APP: attendance, PORT_CHECK: 3105, ATTENDANCE_ALERTS: 'off' }
+    # Biometric devices (ZKTeco / eSSL "iclock") call this service directly.
+    ports: ['3105:3105']
+  evaluation:
+    <<: *backend
+    environment: { <<: *env, APP: evaluation, PORT_CHECK: 3106 }
+  files:
+    <<: *backend
+    environment: { <<: *env, APP: files, PORT_CHECK: 3107, STORAGE_DIR: /data/storage }
+    volumes:
+      - files:/data/storage
+  audit:
+    <<: *backend
+    environment: { <<: *env, APP: audit, PORT_CHECK: 3108 }
+  portal:
+    <<: *backend
+    environment: { <<: *env, APP: portal, PORT_CHECK: 3109 }
+
+  gateway:
+    <<: *backend
+    environment:
+      <<: *env
+      APP: gateway
+      PORT: 3000
+      PORT_CHECK: 3000
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3001,http://localhost:3003}
+    ports: ['3000:3000']
+    depends_on:
+      tenant: { condition: service_healthy }
+      identity: { condition: service_healthy }
+      academic: { condition: service_healthy }
+      students: { condition: service_healthy }
+      attendance: { condition: service_healthy }
+      evaluation: { condition: service_healthy }
+      files: { condition: service_healthy }
+      audit: { condition: service_healthy }
+      portal: { condition: service_healthy }
+
+  # The web app (an organization's staff, parents, students).
+  web:
+    image: ${WEB_IMAGE:-ghcr.io/business-analytics-private-limited/edu-web:dev}
+    restart: unless-stopped
+    environment:
+      PORT: 3001
+      # Server side only: the browser never calls the API itself.
+      API_URL: http://gateway:3000/api/v1
+    ports: ['3001:3001']
+    depends_on:
+      gateway: { condition: service_healthy }
+    healthcheck:
+      <<: *frontend-health
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3001/login').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+
+  # The super admin console (EduPlatform staff).
+  admin:
+    image: ${ADMIN_IMAGE:-ghcr.io/business-analytics-private-limited/edu-admin:dev}
+    restart: unless-stopped
+    environment:
+      PORT: 3003
+      API_URL: http://gateway:3000/api/v1
+    ports: ['3003:3003']
+    depends_on:
+      gateway: { condition: service_healthy }
+    healthcheck:
+      <<: *frontend-health
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3003/login').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+
+volumes:
+  postgres:
+  files:

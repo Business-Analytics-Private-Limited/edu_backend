@@ -1,5 +1,5 @@
 /**
- * Runs once after all end-to-end tests: deletes the temporary database made by global-setup.ts
+ * Runs once after all end-to-end tests: deletes the temporary databases made by global-setup.ts
  * and the run's temporary folder of uploaded files.
  */
 import { rm } from 'node:fs/promises';
@@ -11,10 +11,13 @@ export default async function globalTeardown() {
   // Only ever delete a database this test run created.
   if (!name?.startsWith('eduplatform_test_')) return;
 
+  const { DATABASES, nameFor } = await import('../scripts/databases.mjs');
   const admin = new Client({ connectionString: process.env.DATABASE_ADMIN_URL });
   await admin.connect();
   try {
-    await admin.query(`drop database if exists ${name} with (force)`);
+    for (const database of DATABASES) {
+      await admin.query(`drop database if exists ${nameFor(name, database)} with (force)`);
+    }
   } finally {
     await admin.end();
   }

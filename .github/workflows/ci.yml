@@ -46,6 +46,8 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck
-      - run: npm run test
+      # Unit tests with the coverage gate (jest.config: at least 80 % of lines, statements and
+      # functions, 70 % of branches); the run fails below it.
+      - run: npm run test:cov
       - run: npm run test:e2e
       - run: npm run build

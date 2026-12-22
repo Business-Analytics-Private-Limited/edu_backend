@@ -29,6 +29,10 @@ export function testDatabaseUrls(databaseName: string) {
 }
 
 process.env.JWT_SECRET ??= 'test-secret-that-is-long-enough-for-tests';
+process.env.INTERNAL_SECRET ??= 'test-internal-secret-that-is-long-enough-for-tests';
+// Tests check deactivation and suspension at once, so the gateway keeps no answers.
+process.env.CALLER_CACHE_SECONDS = '0';
+process.env.EVENT_RELAY_INTERVAL_MS ??= '50';
 process.env.SECRETS_KEY ??= 'test-secrets-key-that-is-long-enough-for-tests';
 process.env.SEED_SUPER_ADMIN_EMAIL = 'superadmin@test.local';
 process.env.SEED_SUPER_ADMIN_PASSWORD = 'SuperAdmin@123';

@@ -7,6 +7,7 @@ const config: Config = {
   testRegex: '.*\\.e2e-spec\\.ts$',
   moduleFileExtensions: ['js', 'json', 'ts'],
   transform: { '^.+\\.ts$': 'ts-jest' },
+  moduleNameMapper: { '^@app/common(|/.*)$': '<rootDir>/../libs/common/src$1' },
   testEnvironment: 'node',
   globalSetup: '<rootDir>/global-setup.ts',
   globalTeardown: '<rootDir>/global-teardown.ts',

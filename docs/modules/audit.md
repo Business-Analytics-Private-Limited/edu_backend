@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Built** |
-| Code | `src/modules/audit/` |
+| Code | `apps/audit/src/audit-log/` (Audit service); services write entries with `libs/common/src/audit` |
 | Table | `audit_logs` |
 | Decisions | ADR-0015, ADR-0018, ADR-0027 (mandatory, add-only, logins and downloads) |
 

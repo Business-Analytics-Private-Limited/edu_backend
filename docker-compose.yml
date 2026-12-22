@@ -1,0 +1,128 @@
+# The whole backend on one machine (ADR-0040): PostgreSQL, every service and the gateway.
+#
+#   docker compose up --build       then open http://localhost:3000/api/docs
+#
+# The "migrate" container creates the roles and databases (one per service), applies every
+# service's migrations and seeds them, then stops; the services start after it. Only the gateway
+# is published; services reach each other by name (http://students:3104).
+# Without Docker: `npm run dev` (scripts/dev-local.mjs) with your local PostgreSQL.
+
+x-backend: &backend
+  build: .
+  restart: unless-stopped
+  environment: &env
+    DATABASE_URL: postgres://edu_app:edu_app@postgres:5432/eduplatform
+    DIRECT_DATABASE_URL: postgres://edu_owner:edu_owner@postgres:5432/eduplatform
+    JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-string-at-least-32-characters}
+    INTERNAL_SECRET: ${INTERNAL_SECRET:-change-me-to-a-third-long-random-string-of-32-characters}
+    SECRETS_KEY: ${SECRETS_KEY:-change-me-to-another-long-random-string-of-32-characters}
+    TRUST_PROXY: ${TRUST_PROXY:-uniquelocal}
+    TENANT_URL: http://tenant:3101
+    IDENTITY_URL: http://identity:3102
+    ACADEMIC_URL: http://academic:3103
+    STUDENTS_URL: http://students:3104
+    ATTENDANCE_URL: http://attendance:3105
+    EVALUATION_URL: http://evaluation:3106
+    FILES_URL: http://files:3107
+    AUDIT_URL: http://audit:3108
+    PORTAL_URL: http://portal:3109
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  healthcheck:
+    test:
+      [
+        'CMD',
+        'node',
+        '-e',
+        "fetch('http://localhost:'+process.env.PORT_CHECK+'/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+      ]
+    interval: 15s
+    timeout: 5s
+    retries: 5
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'postgres']
+      interval: 5s
+      retries: 20
+
+  migrate:
+    build: .
+    environment:
+      <<: *env
+      DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/postgres
+      SEED_SUPER_ADMIN_EMAIL: ${SEED_SUPER_ADMIN_EMAIL:-superadmin@eduplatform.local}
+      SEED_SUPER_ADMIN_PASSWORD: ${SEED_SUPER_ADMIN_PASSWORD:-ChangeMe@12345}
+    command:
+      [
+        'sh',
+        '-c',
+        'node scripts/db-setup.mjs && node scripts/db-migrate.mjs && node scripts/db-migrate.mjs --seed',
+      ]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  tenant:
+    <<: *backend
+    environment: { <<: *env, APP: tenant, PORT_CHECK: 3101 }
+  identity:
+    <<: *backend
+    environment: { <<: *env, APP: identity, PORT_CHECK: 3102, JWT_EXPIRES_IN: 8h }
+  academic:
+    <<: *backend
+    environment: { <<: *env, APP: academic, PORT_CHECK: 3103 }
+  students:
+    <<: *backend
+    environment: { <<: *env, APP: students, PORT_CHECK: 3104 }
+  attendance:
+    <<: *backend
+    environment: { <<: *env, APP: attendance, PORT_CHECK: 3105, ATTENDANCE_ALERTS: 'off' }
+    # Biometric devices (ZKTeco / eSSL "iclock") call this service directly.
+    ports: ['3105:3105']
+  evaluation:
+    <<: *backend
+    environment: { <<: *env, APP: evaluation, PORT_CHECK: 3106 }
+  files:
+    <<: *backend
+    environment: { <<: *env, APP: files, PORT_CHECK: 3107, STORAGE_DIR: /data/storage }
+    volumes:
+      - files:/data/storage
+  audit:
+    <<: *backend
+    environment: { <<: *env, APP: audit, PORT_CHECK: 3108 }
+  portal:
+    <<: *backend
+    environment: { <<: *env, APP: portal, PORT_CHECK: 3109 }
+
+  gateway:
+    <<: *backend
+    environment:
+      <<: *env
+      APP: gateway
+      PORT: 3000
+      PORT_CHECK: 3000
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3001,http://localhost:3003}
+    ports: ['3000:3000']
+    depends_on:
+      tenant: { condition: service_healthy }
+      identity: { condition: service_healthy }
+      academic: { condition: service_healthy }
+      students: { condition: service_healthy }
+      attendance: { condition: service_healthy }
+      evaluation: { condition: service_healthy }
+      files: { condition: service_healthy }
+      audit: { condition: service_healthy }
+      portal: { condition: service_healthy }
+
+volumes:
+  postgres:
+  files:
