@@ -29,6 +29,25 @@ const CODE_MESSAGE = 'code may only contain letters, digits, _ and -';
 
 // --- Exam types ----------------------------------------------------------------------------------
 
+/** One subject of an exam type's pattern (ADR-0041), e.g. Physics, maximum 100, no pass mark. */
+export class ExamTypeSubjectDto {
+  @IsUUID()
+  subjectId: string;
+
+  /** @example 100 */
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(1)
+  @Max(1000)
+  maxMarks: number;
+
+  /** Leave out (or null) for no pass mark: marks and ranks only. @example 35 */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1000)
+  passMarks?: number | null;
+}
+
 export class CreateExamTypeDto {
   /** @example Quarterly */
   @IsString()
@@ -50,6 +69,19 @@ export class CreateExamTypeDto {
   @IsInt()
   @Min(0)
   sortOrder?: number;
+
+  /** Marks may go below zero (negative marking, e.g. JEE). New exams of the type copy it. */
+  @IsOptional()
+  @IsBoolean()
+  negativeMarks?: boolean;
+
+  /** The type's usual subjects (its pattern). On update, replaces the list. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => ExamTypeSubjectDto)
+  subjects?: ExamTypeSubjectDto[];
 }
 
 export class UpdateExamTypeDto {
@@ -77,6 +109,19 @@ export class UpdateExamTypeDto {
   @IsInt()
   @Min(0)
   sortOrder?: number;
+
+  /** Marks may go below zero (negative marking, e.g. JEE). New exams of the type copy it. */
+  @IsOptional()
+  @IsBoolean()
+  negativeMarks?: boolean;
+
+  /** The type's usual subjects (its pattern). On update, replaces the list. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => ExamTypeSubjectDto)
+  subjects?: ExamTypeSubjectDto[];
 }
 
 // --- Exams ---------------------------------------------------------------------------------------
@@ -92,11 +137,12 @@ export class ExamSubjectDto {
   @Max(1000)
   maxMarks: number;
 
-  /** @example 35 */
+  /** Leave out (or null) for no pass mark: no PASS / FAIL, only marks and ranks. @example 35 */
+  @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(1000)
-  passMarks: number;
+  passMarks?: number | null;
 
   /** @example 2026-12-08 */
   @IsOptional()
@@ -152,12 +198,22 @@ export class CreateExamDto {
   @IsUUID()
   gradingSchemeId?: string;
 
+  /** Marks may go below zero. Left out = as the exam type says. */
+  @IsOptional()
+  @IsBoolean()
+  negativeMarks?: boolean;
+
+  /**
+   * Left out = the exam type's pattern, keeping the subjects that the chosen part of the
+   * structure has (ADR-0041).
+   */
+  @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(30)
   @ValidateNested({ each: true })
   @Type(() => ExamSubjectDto)
-  subjects: ExamSubjectDto[];
+  subjects?: ExamSubjectDto[];
 }
 
 /** Changes to an exam. `subjects` (when given) replaces the list: see ExamsService.update. */
@@ -175,6 +231,11 @@ export class UpdateExamDto {
   @IsString()
   @Length(1, 150)
   name?: string;
+
+  /** Marks may go below zero. Can't be switched off while a mark is below zero. */
+  @IsOptional()
+  @IsBoolean()
+  negativeMarks?: boolean;
 
   @IsOptional()
   @IsDateString({ strict: true })
@@ -248,9 +309,11 @@ export class MarkEntryDto {
   @IsIn(['PRESENT', 'ABSENT', 'EXEMPT', 'CLEAR'])
   status: 'PRESENT' | 'ABSENT' | 'EXEMPT' | 'CLEAR';
 
+  /** Below zero only in an exam with negative marks (down to minus the maximum). */
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
+  @Min(-1000)
+  @Max(1000)
   marks?: number;
 }
 

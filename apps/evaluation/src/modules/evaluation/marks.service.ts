@@ -20,6 +20,15 @@
  *     student's section doesn't have;
  *   - the valid rows are saved in one transaction and the upload is recorded (MKS-0001 ...).
  *
+ * Intermediate (+2) sheets (ADR-0041):
+ *   - in an exam with negative marks, a mark may be below zero (down to minus the maximum);
+ *   - a subject without pass marks gives no PASS / FAIL; a student with no such subject at all
+ *     gets COMPLETE (marks and ranks only) instead of PASS;
+ *   - results also rank each subject (Physics rank, Chemistry rank ...);
+ *   - the old mark sheets' extra columns (branch, section, "Physics Out Of", "Physics Rank",
+ *     total, out of, total rank, percent ...) are ignored without a warning, because the
+ *     service works them out itself; "Physics Marks" is read as Physics.
+ *
  * Permissions, at the student's / section's branch: evaluation.marks.view (grid, results),
  * .enter (save by hand), .import (upload). A LOCKED exam takes no marks.
  */
@@ -66,19 +75,69 @@ const IGNORED_HEADINGS = new Set([
   'name',
   'fullname',
   'studentname',
+  'nameofthestudent',
   'surname',
   'section',
   'rollno',
   'roll',
   'sno',
   'slno',
+  // Columns of intermediate colleges' mark sheets that the service works out itself (ADR-0041).
+  'branch',
+  'branchcode',
+  'branchname',
+  'campus',
+  'streamsec',
+  'stream',
+  'group',
+  'studenttype',
+  'batch',
+  'total',
+  'totalmarks',
+  'outof',
+  'maxmarks',
+  'totalrank',
+  'rank',
+  'percent',
+  'percentage',
+  'result',
+  'grade',
+  'mobile',
+  'mobileno',
 ]);
+
+/**
+ * The subject a heading means: its code or name, also with "marks" after it ("Physics Marks").
+ * A subject's own "... out of" and "... rank" columns of an old sheet are ignored (null). Returns
+ * undefined for a heading that is not a subject at all.
+ */
+export function subjectOfHeading(
+  heading: string,
+  subjects: ExamSubjectInfo[],
+): ExamSubjectInfo | null | undefined {
+  const h = squash(heading);
+  const matches = (s: ExamSubjectInfo, text: string) =>
+    text === squash(s.code) || text === squash(s.name);
+  const direct = subjects.find((s) => matches(s, h) || matches(s, h.replace(/marks?$/, '')));
+  if (direct) return direct;
+  for (const suffix of ['outof', 'maxmarks', 'max', 'rank']) {
+    if (h.endsWith(suffix) && subjects.some((s) => matches(s, h.slice(0, -suffix.length)))) {
+      return null;
+    }
+  }
+  return undefined;
+}
 
 /**
  * A CSV value -> a mark: number, AB / A (absent), EX (exempt). Blank = nothing to save (null).
  * Throws a short reason when the value can't be used.
  */
-export function readMark(value: string | undefined, subject: ExamSubjectInfo): Cell | null {
+export function readMark(
+  value: string | undefined,
+  subject: ExamSubjectInfo,
+  /** The exam allows marks below zero (ADR-0041). */
+  negativeMarks = false,
+): Cell | null {
   // String(): an API client may send 78 instead of "78".
   const v = String(value ?? '')
     .trim()
@@ -86,26 +145,42 @@ export function readMark(value: string | undefined, subject: ExamSubjectInfo): C
   if (v === '' || v === '-') return null;
   if (v === 'AB' || v === 'A' || v === 'ABSENT') return { status: 'ABSENT', marks: null };
   if (v === 'EX' || v === 'EXEMPT') return { status: 'EXEMPT', marks: null };
-  if (!/^\d+(\.\d{1,2})?$/.test(v)) {
+  if (!/^-?\d+(\.\d{1,2})?$/.test(v)) {
     throw new Error(
       `${subject.code} "${String(value).trim()}" is not a mark (a number, AB for absent or EX for exempt)`,
     );
   }
   const marks = Number(v);
-  if (marks > subject.maxMarks)
-    throw new Error(`${subject.code} ${marks} is above the maximum of ${subject.maxMarks}`);
+  const problem = markProblem(marks, subject, negativeMarks);
+  if (problem) throw new Error(`${subject.code} ${problem}`);
   return { status: 'PRESENT', marks };
 }
 
+/** Why a number can't be a mark of this subject, or null when it can. */
+export function markProblem(marks: number, subject: ExamSubjectInfo, negativeMarks: boolean) {
+  if (marks > subject.maxMarks) return `${marks} is above the maximum of ${subject.maxMarks}`;
+  if (marks < 0 && !negativeMarks)
+    return `${marks} is below zero (this exam has no negative marks)`;
+  if (marks < -subject.maxMarks)
+    return `${marks} is below the lowest possible mark of -${subject.maxMarks}`;
+  return null;
+}
+
+/** PASS / FAIL by pass marks; COMPLETE = all marks in, but no subject has pass marks. */
+export type ExamResult = 'PASS' | 'FAIL' | 'INCOMPLETE' | 'COMPLETE';
+
 /**
  * Totals and result of one student. EXEMPT subjects don't count. FAIL: absent, or below the
- * pass marks, in a subject. INCOMPLETE: a subject without a mark (and nothing failed yet).
+ * pass marks, in a subject that has pass marks. INCOMPLETE: a subject without a mark (and
+ * nothing failed yet). COMPLETE instead of PASS when none of the subjects has pass marks
+ * (competitive exams: marks and ranks only, ADR-0041).
  */
 export function resultOf(subjects: ExamSubjectInfo[], cells: Map<string, Cell>) {
   let total = 0;
   let maxTotal = 0;
   let failed = false;
   let missing = false;
+  let passRule = false;
   for (const s of subjects) {
     const cell = cells.get(s.subjectId);
     if (!cell) {
@@ -115,14 +190,21 @@ export function resultOf(subjects: ExamSubjectInfo[], cells: Map<string, Cell>) 
     }
     if (cell.status === 'EXEMPT') continue;
     maxTotal += s.maxMarks;
+    if (s.passMarks !== null) passRule = true;
     if (cell.status === 'ABSENT') {
-      failed = true;
+      if (s.passMarks !== null) failed = true;
       continue;
     }
     total += cell.marks ?? 0;
-    if ((cell.marks ?? 0) < s.passMarks) failed = true;
+    if (s.passMarks !== null && (cell.marks ?? 0) < s.passMarks) failed = true;
   }
-  const result: 'PASS' | 'FAIL' | 'INCOMPLETE' = failed ? 'FAIL' : missing ? 'INCOMPLETE' : 'PASS';
+  const result: ExamResult = failed
+    ? 'FAIL'
+    : missing
+      ? 'INCOMPLETE'
+      : passRule
+        ? 'PASS'
+        : 'COMPLETE';
   const percentage = maxTotal > 0 ? Math.round((total / maxTotal) * 10000) / 100 : null;
   return { total: Math.round(total * 100) / 100, maxTotal, percentage, result, complete: !missing };
 }
@@ -176,7 +258,12 @@ export class MarksService {
       const own = ctx.sectionSubjects.get(sectionId) ?? new Set<string>();
       const withMarks = new Set([...cells.values()].flatMap((c) => [...c.keys()]));
       return {
-        exam: { id: ctx.exam.id, name: ctx.exam.name, status: ctx.exam.status },
+        exam: {
+          id: ctx.exam.id,
+          name: ctx.exam.name,
+          status: ctx.exam.status,
+          negativeMarks: ctx.exam.negativeMarks,
+        },
         section,
         subjects: ctx.subjects.filter((s) => own.has(s.subjectId) || withMarks.has(s.subjectId)),
         canEnter:
@@ -235,13 +322,15 @@ export class MarksService {
           problems.push(`${subject.code} is not a subject of ${section.label}`);
           continue;
         }
-        if (e.status === 'PRESENT' && (e.marks === undefined || e.marks > subject.maxMarks)) {
-          problems.push(
+        if (e.status === 'PRESENT') {
+          const problem =
             e.marks === undefined
-              ? `${student.fullName}, ${subject.code}: marks are missing`
-              : `${student.fullName}, ${subject.code}: ${e.marks} is above the maximum of ${subject.maxMarks}`,
-          );
-          continue;
+              ? 'marks are missing'
+              : markProblem(e.marks, subject, ctx.exam.negativeMarks);
+          if (problem) {
+            problems.push(`${student.fullName}, ${subject.code}: ${problem}`);
+            continue;
+          }
         }
         writes.push({
           examSubjectId: subject.examSubjectId,
@@ -299,9 +388,11 @@ export class MarksService {
         const unknownColumns: string[] = [];
         for (const h of headings) {
           if (h === admissionHeading || IGNORED_HEADINGS.has(squash(h))) continue;
-          const subject = ctx.subjects.find(
-            (s) => squash(s.code) === squash(h) || squash(s.name) === squash(h),
-          );
+          const subject = subjectOfHeading(h, ctx.subjects);
+          if (subject === null) continue; // e.g. "Physics Out Of", "Physics Rank"
+          if (subject && [...subjectOf.values()].includes(subject)) {
+            throw new BadRequestException(`Two columns are for ${subject.code}: keep one`);
+          }
           if (subject) subjectOf.set(h, subject);
           else unknownColumns.push(h);
         }
@@ -356,7 +447,7 @@ export class MarksService {
           const cells: MarkWrite[] = [];
           for (const [heading, subject] of subjectOf) {
             try {
-              const cell = readMark(values[heading], subject);
+              const cell = readMark(values[heading], subject, ctx.exam.negativeMarks);
               if (
                 cell &&
                 student &&
@@ -455,7 +546,11 @@ export class MarksService {
           branchId: this.sectionOf(ctx.sections, sectionId).branchId,
         });
       }
-      const { rows, examRank, sectionRank } = await computeResults(db, this.students, ctx);
+      const { rows, examRank, sectionRank, subjectRanks } = await computeResults(
+        db,
+        this.students,
+        ctx,
+      );
       const shownIds = new Set(shown.map((s) => s.id));
       const label = new Map(ctx.sections.map((s) => [s.id, s.label]));
       const students = rows
@@ -481,10 +576,17 @@ export class MarksService {
           gpa: r.gpa,
           sectionRank: sectionRank.get(r.studentId) ?? null,
           examRank: examRank.get(r.studentId) ?? null,
+          /** subject id -> rank in that subject over the whole exam (ADR-0041). */
+          subjectRanks: subjectRanks.get(r.studentId) ?? {},
         }));
       const count = (result: string) => students.filter((s) => s.result === result).length;
       return {
-        exam: { id: ctx.exam.id, name: ctx.exam.name, status: ctx.exam.status },
+        exam: {
+          id: ctx.exam.id,
+          name: ctx.exam.name,
+          status: ctx.exam.status,
+          negativeMarks: ctx.exam.negativeMarks,
+        },
         gradingScheme: ctx.scheme,
         subjects: ctx.subjects,
         sections: shown,
@@ -493,6 +595,8 @@ export class MarksService {
           passed: count('PASS'),
           failed: count('FAIL'),
           incomplete: count('INCOMPLETE'),
+          /** All marks in, in an exam without pass marks (ADR-0041). */
+          complete: count('COMPLETE'),
           averagePercentage: average(
             students.filter((s) => s.result !== 'INCOMPLETE').map((s) => s.percentage),
           ),
@@ -685,7 +789,19 @@ export async function computeResults(db: Db, students: StudentsClient, ctx: Exam
   for (const s of ctx.sections) {
     for (const [id, r] of rank(complete.filter((c) => c.classId === s.id))) sectionRank.set(id, r);
   }
-  return { rows, examRank, sectionRank };
+  // Each subject's rank over the whole exam, among the students with marks in it (ADR-0041).
+  const subjectRanks = new Map<string, Record<string, number>>();
+  for (const s of ctx.subjects) {
+    const marked = rows
+      .map((r) => ({ studentId: r.studentId, cell: r.cells.get(s.subjectId) }))
+      .filter((r) => r.cell?.status === 'PRESENT')
+      .map((r) => ({ studentId: r.studentId, total: r.cell!.marks ?? 0 }));
+    for (const [id, r] of rank(marked)) {
+      if (!subjectRanks.has(id)) subjectRanks.set(id, {});
+      subjectRanks.get(id)![s.subjectId] = r;
+    }
+  }
+  return { rows, examRank, sectionRank, subjectRanks };
 }
 
 export type ExamContext = Awaited<ReturnType<typeof examContext>>;

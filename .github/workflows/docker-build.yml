@@ -3,6 +3,7 @@ name: Build and Publish Backend Docker Image
 on:
   push:
     branches:
+      - dev
       - qa
 
 permissions:
@@ -14,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout QA branch
+      - name: Checkout source branch
         uses: actions/checkout@v4
 
       - name: Set up Docker Buildx
@@ -34,5 +35,5 @@ jobs:
           file: Dockerfile
           push: true
           tags: |
-            ghcr.io/business-analytics-private-limited/edu-backend:qa
+            ghcr.io/business-analytics-private-limited/edu-backend:${{ github.ref_name }}
             ghcr.io/business-analytics-private-limited/edu-backend:sha-${{ github.sha }}
