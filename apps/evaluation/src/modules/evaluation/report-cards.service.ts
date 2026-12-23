@@ -311,12 +311,11 @@ export class ReportCardsService {
           a.fullName.localeCompare(b.fullName),
       );
     if (chosen.length === 0) return [];
-    const [settings, branches, year] = await Promise.all([
-      this.settingsOf(db, organizationId),
+    const [{ settings, logo }, branches, year] = await Promise.all([
+      this.look(db, organizationId),
       this.academic.branches(organizationId),
       this.academic.academicYear(organizationId, ctx.exam.academicYearId),
     ]);
-    const logo = settings.logoFileId ? await this.readLogo(settings.logoFileId) : null;
     const branchName = new Map(branches.map((b) => [b.id, b.name]));
     const gradeKey = ctx.scheme
       ? ctx.scheme.bands.map((b) => `${b.grade} ${b.minPercentage}%+`).join(' · ')
@@ -378,6 +377,13 @@ export class ReportCardsService {
       };
       return { branchId: r.branchId, data };
     });
+  }
+
+  /** How the organization's cards look, with the logo's bytes (also for progress reports). */
+  async look(db: Db, organizationId: string) {
+    const settings = await this.settingsOf(db, organizationId);
+    const logo = settings.logoFileId ? await this.readLogo(settings.logoFileId) : null;
+    return { settings, logo };
   }
 
   private async readLogo(fileId: string): Promise<Buffer | null> {

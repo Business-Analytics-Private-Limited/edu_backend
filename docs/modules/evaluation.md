@@ -4,8 +4,8 @@
 |---|---|
 | Status | **Built**: part 1 (ADR-0035), part 2 (ADR-0037): syllabus, grades, report cards, overviews, portal results; intermediate (+2) colleges (ADR-0041): exam type patterns, negative marks, optional pass marks, subject ranks |
 | Code | `apps/evaluation/src/modules/evaluation/` (Evaluation service) |
-| Tables | `exam_types`, `exam_type_subjects`, `exams`, `exam_subjects`, `exam_marks`, `marks_uploads`, `grading_schemes`, `grading_bands`, `report_card_settings` (and `chapters` in Academic) |
-| Decisions | [ADR-0035](../adr/0035-evaluation-exams-and-marks.md), [ADR-0037](../adr/0037-evaluation-syllabus-grades-report-cards.md), [ADR-0041](../adr/0041-evaluation-for-intermediate-colleges.md) |
+| Tables | `exam_types`, `exam_type_subjects`, `exams`, `exam_subjects`, `exam_marks`, `marks_uploads`, `grading_schemes`, `grading_bands`, `report_card_settings`, `public_exam_types`, `public_exam_papers`, `public_exam_results`, `public_exam_marks` (and `chapters` in Academic) |
+| Decisions | [ADR-0035](../adr/0035-evaluation-exams-and-marks.md), [ADR-0037](../adr/0037-evaluation-syllabus-grades-report-cards.md), [ADR-0041](../adr/0041-evaluation-for-intermediate-colleges.md), [ADR-0042](../adr/0042-public-exams-and-progress-reports.md) |
 | Switched on by | the super admin, per organization (module key `evaluation`, needs `academic` and `students`) |
 
 ## In plain words
@@ -121,3 +121,26 @@ Rules tested in `test/evaluation-part2.e2e-spec.ts`.
 | GET | `/exams/:id/results` | `result` may be `COMPLETE`; `subjectRanks` per student; `summary.complete` |
 
 Rules tested in `test/evaluation-intermediate.e2e-spec.ts` and `exams.spec.ts`.
+
+## Public exams, progress reports and marks reports (ADR-0042)
+
+- **Public exam types:** the board and entrance exams results are kept of (Jr / Sr Inter IPE, betterment, JEE, EAMCET, NEET), each with its papers and maximums. "Add the usual ones" adds the common +2 ones; **check their maximums**, because boards change them.
+- **Results:** a CSV per exam and academic year. Columns: admission number, hall ticket, application no, one per paper (code or name; `AB` = absent), total, out of, percentage, grade, result, rank, category rank, category, mode. Check first, then upload; the rows left out come back with reasons. Uploading again replaces a student's result.
+- **Overall percentage:** (first year + second year) / their maximums. A betterment counts only when it is higher.
+- **Progress report** (the +2 report card): per exam type, every exam with marks, subject ranks, total, %, total rank and CPI, the class average and the five best totals; public results; attendance per month. One student (screen or PDF) or a whole section (one PDF).
+- **CPI (Cumulative Performance Index):** the average percentage of the student's exams of that type so far in the period, leaving out exams with a total of 0 or incomplete marks. Example: 80 %, then 60 % gives 80, then 70.
+- **Marks report:** chosen students and every exam of some types between two days, for a CSV (top rankers).
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/public-exam-types` | `evaluation.exam.view` |
+| POST / PATCH / DELETE | `/public-exam-types[/:id]`, POST `/public-exam-types/usual` | `evaluation.settings.update` for the whole organization (delete only without results) |
+| GET | `/public-exam-results?academicYearId=&typeId=&branchId=&search=` | `evaluation.marks.view` (search: admission number or hall ticket) |
+| POST | `/public-exam-results/upload` | `evaluation.marks.import`: `{ typeId, academicYearId, dryRun?, fileName?, rows }` |
+| DELETE | `/public-exam-results/:id` | `evaluation.marks.import` at the student's branch |
+| GET | `/progress-reports/:studentId[/pdf]?from=&to=&examTypeIds=` | `evaluation.marks.view` at the student's branch |
+| GET | `/progress-reports?sectionId=&academicYearId=&from=&to=&examTypeIds=` | `evaluation.marks.view` at the section's branch (one PDF) |
+| POST | `/marks-report` | `evaluation.marks.view`: `{ studentIds, examTypeIds, from, to }` (students elsewhere are left out) |
+| GET | `/exams/:id/results` | also `classFigures`: `students`, `averageTotal`, `topFive` |
+
+Rules tested in `test/public-exams.e2e-spec.ts` and `public-exams.spec.ts`.

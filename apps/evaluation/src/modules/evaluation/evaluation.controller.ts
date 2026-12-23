@@ -87,7 +87,7 @@ import { OverviewService } from './overview.service';
 import { ReportCardsService } from './report-cards.service';
 
 /** Sends a PDF made in memory as a download. */
-function sendPdf(res: Response, pdf: Buffer, fileName: string) {
+export function sendPdf(res: Response, pdf: Buffer, fileName: string) {
   res.set({
     'Content-Type': 'application/pdf',
     'Content-Length': String(pdf.length),

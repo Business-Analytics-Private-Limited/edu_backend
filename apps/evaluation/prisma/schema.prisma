@@ -240,6 +240,112 @@ model ReportCardSettings {
   @@map("report_card_settings")
 }
 
+// -------------------------------------------------------------------------------------------------
+// PUBLIC EXAMS (ADR-0042): board exams (IPE) and entrance exams (JEE, EAMCET, NEET) held by someone
+// else. The college only keeps each student's official result, imported from a sheet.
+// -------------------------------------------------------------------------------------------------
+
+/// Which part of the course a public exam closes. The board stages make up the overall percentage
+/// (1st year + 2nd year); ENTRANCE exams stand alone and may have marks below zero.
+enum PublicExamStage {
+  FIRST_YEAR
+  FIRST_YEAR_BETTERMENT
+  SECOND_YEAR
+  ENTRANCE
+}
+
+/// A public exam the organization keeps results of, e.g. "Jr Inter IPE" or "JEE Main".
+model PublicExamType {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  name           String
+  /// Short code, unique in the organization, e.g. "JR-IPE".
+  code           String
+  stage          PublicExamStage
+  isActive       Boolean         @default(true) @map("is_active")
+  sortOrder      Int             @default(0) @map("sort_order")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+
+  papers  PublicExamPaper[]
+  results PublicExamResult[]
+
+  @@unique([organizationId, name])
+  @@unique([organizationId, code])
+  @@map("public_exam_types")
+}
+
+/// A paper of a public exam with its maximum, e.g. Maths 1A 75. Not a subject of the Academic
+/// module: boards split and name papers their own way (Maths 1A, Physics practical).
+model PublicExamPaper {
+  id             String  @id @default(uuid(7)) @db.Uuid
+  organizationId String  @map("organization_id") @db.Uuid
+  typeId         String  @map("type_id") @db.Uuid
+  code           String
+  name           String
+  maxMarks       Decimal @map("max_marks") @db.Decimal(6, 2)
+  sortOrder      Int     @default(0) @map("sort_order")
+
+  type  PublicExamType   @relation(fields: [typeId], references: [id], onDelete: Cascade)
+  marks PublicExamMark[]
+
+  @@unique([typeId, code])
+  @@map("public_exam_papers")
+}
+
+/// One student's official result in a public exam of a year. Importing it again replaces it.
+model PublicExamResult {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  typeId         String   @map("type_id") @db.Uuid
+  /// Plain ids (Academic and Students modules): the student's section and branch in that year.
+  academicYearId String   @map("academic_year_id") @db.Uuid
+  studentId      String   @map("student_id") @db.Uuid
+  classId        String   @map("class_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  hallTicket     String?  @map("hall_ticket") @db.VarChar(40)
+  applicationNo  String?  @map("application_no") @db.VarChar(40)
+  /// As printed on the memo when the sheet has it, otherwise worked out from the papers.
+  total          Decimal? @db.Decimal(8, 2)
+  maxTotal       Decimal? @map("max_total") @db.Decimal(8, 2)
+  /// The sheet's own (a percentile in JEE Main), otherwise total / maximum.
+  percentage     Decimal? @db.Decimal(6, 3)
+  grade          String?  @db.VarChar(20)
+  result         String?  @db.VarChar(60)
+  /// Overall rank (CML in JEE, state rank in EAMCET) and category / local rank.
+  rank           Int?
+  categoryRank   Int?     @map("category_rank")
+  category       String?  @db.VarChar(30)
+  examMode       String?  @map("exam_mode") @db.VarChar(30)
+  note           String?  @db.VarChar(200)
+  enteredBy      String   @map("entered_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  type  PublicExamType   @relation(fields: [typeId], references: [id])
+  marks PublicExamMark[]
+
+  @@unique([typeId, academicYearId, studentId])
+  @@index([organizationId, academicYearId])
+  @@index([studentId])
+  @@map("public_exam_results")
+}
+
+/// The marks of one paper in a result. Empty marks = absent.
+model PublicExamMark {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  resultId       String   @map("result_id") @db.Uuid
+  paperId        String   @map("paper_id") @db.Uuid
+  marks          Decimal? @db.Decimal(6, 2)
+
+  result PublicExamResult @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  paper  PublicExamPaper  @relation(fields: [paperId], references: [id])
+
+  @@unique([resultId, paperId])
+  @@map("public_exam_marks")
+}
+
 /// Events waiting to be sent to other services, e.g. audit entries for the Audit service
 /// (ADR-0040). Written in the same transaction as the change; sent by the outbox relay.
 model OutboxEvent {

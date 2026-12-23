@@ -69,9 +69,9 @@ type Cell = { status: MarkStatus; marks: number | null };
 
 const uploadCode = (n: number) => `MKS-${String(n).padStart(4, '0')}`;
 /** "Admission No" -> "admissionno": headings compared without case, spaces or signs. */
-const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+export const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const ADMISSION_HEADINGS = new Set(['admissionno', 'admissionnumber', 'admno']);
-const IGNORED_HEADINGS = new Set([
+export const IGNORED_HEADINGS = new Set([
   'name',
   'fullname',
   'studentname',
@@ -601,6 +601,8 @@ export class MarksService {
             students.filter((s) => s.result !== 'INCOMPLETE').map((s) => s.percentage),
           ),
         },
+        /** Over everyone in the exam, whoever looks (ADR-0042). */
+        classFigures: classFigures(rows),
         students,
       };
     });
@@ -803,6 +805,25 @@ export async function computeResults(db: Db, students: StudentsClient, ctx: Exam
   }
   return { rows, examRank, sectionRank, subjectRanks };
 }
+
+/**
+ * The class average and the five best totals of an exam (ADR-0042): over the students with all
+ * their marks in who wrote at least one paper, so someone absent for the whole exam doesn't pull
+ * the average down.
+ */
+export function classFigures(
+  rows: { complete: boolean; total: number; cells: Map<string, Cell> }[],
+) {
+  const totals = rows
+    .filter((r) => r.complete && wrote(r.cells))
+    .map((r) => r.total)
+    .sort((a, b) => b - a);
+  return { students: totals.length, averageTotal: average(totals), topFive: totals.slice(0, 5) };
+}
+
+/** Did the student write at least one paper of the exam? */
+export const wrote = (cells: Map<string, Cell>) =>
+  [...cells.values()].some((c) => c.status === 'PRESENT');
 
 export type ExamContext = Awaited<ReturnType<typeof examContext>>;
 

@@ -21,7 +21,7 @@ export class AttendanceClient {
 
   /** A student's attendance from one day to another: counts, days, leave requests, alerts. */
   forStudent(organizationId: string, studentId: string, from: string, to: string) {
-    return this.client.get<unknown>(
+    return this.client.get<StudentAttendance>(
       'attendance',
       `/internal/organizations/${organizationId}/students/${studentId}/attendance`,
       { query: { from, to } },
@@ -36,4 +36,21 @@ export class AttendanceClient {
       { as, body: dto },
     );
   }
+}
+
+/** A student's attendance over a range, as the Attendance service answers it. */
+export interface StudentAttendance {
+  from: string;
+  to: string;
+  counts: Record<'PRESENT' | 'ABSENT' | 'LATE' | 'HALF_DAY' | 'ON_LEAVE', number>;
+  percentage: number | null;
+  days: {
+    date: string;
+    status: 'PRESENT' | 'ABSENT' | 'LATE' | 'HALF_DAY' | 'ON_LEAVE';
+    remark: string | null;
+    inTime: string | null;
+    source: string;
+  }[];
+  leave: unknown[];
+  alerts: unknown[];
 }
