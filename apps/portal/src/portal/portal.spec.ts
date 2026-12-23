@@ -99,7 +99,9 @@ describe('PortalService', () => {
     await service.reportCard(user, S1, 'e1');
     expect(evaluation.portalExams).toHaveBeenCalledWith(ORG, S1);
     expect(evaluation.portalResult).toHaveBeenCalledWith(ORG, S1, 'e1');
-    expect(evaluation.portalReportCard).toHaveBeenCalledWith(ORG, S1, 'e1');
+    expect(evaluation.portalReportCard).toHaveBeenCalledWith(ORG, S1, 'e1', false);
+    service.reportCard(parent([S1]), S1, 'e1', true);
+    expect(evaluation.portalReportCard).toHaveBeenLastCalledWith(ORG, S1, 'e1', true);
     expect(() => service.exams(parent([S1], { enabledModules: ['portal'] }), S1)).toThrow(
       'Results are not switched on for your school',
     );

@@ -35,16 +35,17 @@ export class EvaluationClient {
     );
   }
 
-  /** The student's report card of a LOCKED exam, as a PDF. */
+  /** The student's report card of a LOCKED exam (or its consolidated one), as a PDF. */
   async portalReportCard(
     organizationId: string,
     studentId: string,
     examId: string,
+    consolidated = false,
   ): Promise<{ pdf: Buffer; fileName: string }> {
     const res = await this.client.raw(
       'evaluation',
       'GET',
-      `/internal/organizations/${organizationId}/students/${studentId}/exams/${examId}/report-card`,
+      `/internal/organizations/${organizationId}/students/${studentId}/exams/${examId}/${consolidated ? 'consolidated-report-card' : 'report-card'}`,
     );
     return {
       pdf: Buffer.from(await res.arrayBuffer()),

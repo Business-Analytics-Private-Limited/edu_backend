@@ -15,7 +15,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditService } from '@app/common/audit/audit.service';
 import { AcademicClient } from '@app/common/clients/academic.client';
-import { AttendanceClient, type StudentAttendance } from '@app/common/clients/attendance.client';
+import { AttendanceClient } from '@app/common/clients/attendance.client';
 import { StudentsClient } from '@app/common/clients/students.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
 import type { CurrentUser } from '@app/common/current-user';
@@ -28,9 +28,12 @@ import {
 } from './dto/progress-reports.dto';
 import { examContext } from './exams.service';
 import { average, classFigures, computeResults, wrote } from './marks.service';
+import { BranchImagesService } from './branch-images.service';
+import { attendanceOf } from './monthly-attendance';
 import { progressReportsPdf, type ProgressReportPage } from './progress-report-pdf';
 import { PublicExamsService } from './public-exams.service';
 import { ReportCardsService } from './report-cards.service';
+import { assertReport } from './report-types';
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -45,6 +48,7 @@ export class ProgressReportsService {
     private readonly attendance: AttendanceClient,
     private readonly publicExams: PublicExamsService,
     private readonly reportCards: ReportCardsService,
+    private readonly images: BranchImagesService,
   ) {}
 
   /** One student's progress report, as data for the screen. */
@@ -179,6 +183,7 @@ export class ProgressReportsService {
       this.examsOf(db, organizationId, studentIds, query),
       this.publicExams.ofStudents(db, organizationId, studentIds),
     ]);
+    assertReport(organization.type, 'progressReport');
     const person = new Map(people.map((p) => [p.id, p]));
 
     // Attendance needs a range: the chosen one, or from the first academic year until today.
@@ -186,6 +191,9 @@ export class ProgressReportsService {
     const from = query.from ?? firstDay ?? iso(new Date());
     const to = query.to ?? iso(new Date());
     const withAttendance = organization.enabledModules.includes('attendance') && from <= to;
+    const attendance = withAttendance
+      ? await attendanceOf(this.attendance, organizationId, studentIds, from, to)
+      : null;
 
     const reports = [];
     for (const id of studentIds) {
@@ -196,9 +204,6 @@ export class ProgressReportsService {
         p.guardians?.find((g) => g.relation === 'FATHER') ??
         p.guardians?.find((g) => g.isPrimary) ??
         p.guardians?.[0];
-      const attendance = withAttendance
-        ? await this.attendance.forStudent(organizationId, id, from, to).catch(() => null)
-        : null; // the marks matter most: a report without attendance is better than none
       reports.push({
         organizationName: organization.name,
         student: {
@@ -209,12 +214,13 @@ export class ProgressReportsService {
           academicYear: years.find((y) => y.id === placement?.academicYearId)?.name ?? '',
           rollNo: placement?.rollNo ?? null,
           branch: branches.find((b) => b.id === p.branchId)?.name ?? '',
+          branchId: p.branchId,
           parentName: guardian?.guardian.fullName ?? null,
         },
         period: { from: query.from ?? null, to: query.to ?? null },
         examTypes: byType(exams, id),
         publicExams: publicResults.get(id)!,
-        attendance: attendance && attendance.days.length > 0 ? monthly(attendance) : null,
+        attendance: attendance?.get(id) ?? null,
       });
     }
     return reports;
@@ -248,6 +254,7 @@ export class ProgressReportsService {
       // null: the caller has checked the permission at the students' branches.
       const ctx = await examContext(db, this.tenant, this.academic, organizationId, id, null);
       const {
+        subjects,
         rows: results,
         examRank,
         subjectRanks,
@@ -259,7 +266,7 @@ export class ProgressReportsService {
         name: ctx.exam.name,
         date: iso(ctx.exam.startsOn),
         type: { id: type.id, name: type.name, code: type.code, sortOrder: type.sortOrder },
-        subjects: ctx.subjects.map((s) => ({
+        subjects: subjects.map((s) => ({
           subjectId: s.subjectId,
           code: s.code,
           name: s.name,
@@ -292,8 +299,17 @@ export class ProgressReportsService {
     organizationId: string,
     reports: ProgressReport[],
   ): Promise<ProgressReportPage[]> {
-    const { settings, logo } = await this.reportCards.look(db, organizationId);
-    return reports.map((report) => ({ report, settings, logo }));
+    const [{ settings, logo }, images] = await Promise.all([
+      this.reportCards.look(db, organizationId),
+      this.images.read(db, organizationId, [...new Set(reports.map((r) => r.student.branchId))]),
+    ]);
+    return reports.map((report) => ({
+      report,
+      ...settings,
+      logo,
+      signature: images.get(report.student.branchId)?.signature ?? null,
+      stamp: images.get(report.student.branchId)?.stamp ?? null,
+    }));
   }
 }
 
@@ -355,34 +371,6 @@ export function cpiSeries(
     }
     return count > 0 ? Math.round((sum / count) * 100) / 100 : null;
   });
-}
-
-/** Attendance per month, oldest first, and the totals. A half day counts as half present. */
-export function monthly(attendance: StudentAttendance) {
-  const months = new Map<string, { marked: number; present: number; absent: number }>();
-  for (const day of attendance.days) {
-    const month = day.date.slice(0, 7);
-    if (!months.has(month)) months.set(month, { marked: 0, present: 0, absent: 0 });
-    const m = months.get(month)!;
-    m.marked++;
-    if (day.status === 'PRESENT' || day.status === 'LATE') m.present++;
-    else if (day.status === 'HALF_DAY') {
-      m.present += 0.5;
-      m.absent += 0.5;
-    } else if (day.status === 'ABSENT') m.absent++;
-    // ON_LEAVE: neither, as in the attendance percentage (ADR-0039).
-  }
-  const rows = [...months.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([month, m]) => ({ month, ...m }));
-  const sum = (key: 'marked' | 'present' | 'absent') => rows.reduce((n, r) => n + r[key], 0);
-  return {
-    months: rows,
-    marked: sum('marked'),
-    present: sum('present'),
-    absent: sum('absent'),
-    percentage: attendance.percentage,
-  };
 }
 
 export type ProgressReport = Awaited<ReturnType<ProgressReportsService['reportsOf']>>[number];

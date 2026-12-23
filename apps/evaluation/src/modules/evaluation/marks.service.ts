@@ -29,6 +29,9 @@
  *     total, out of, total rank, percent ...) are ignored without a warning, because the
  *     service works them out itself; "Physics Marks" is read as Physics.
  *
+ * Internal exams (ADR-0043): marks are entered in each exam by itself; results add the internal
+ * exams' marks to the exam's own (exam-parts.ts), so totals and ranks are the same everywhere.
+ *
  * Permissions, at the student's / section's branch: evaluation.marks.view (grid, results),
  * .enter (save by hand), .import (upload). A LOCKED exam takes no marks.
  */
@@ -43,6 +46,7 @@ import { assertCan, can, canSomewhere } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
 import { SaveMarksDto, UploadMarksDto } from './dto/evaluation.dto';
+import { addInternalMarks } from './exam-parts';
 import { byRoll, participantsOf, type Participant } from './exam-scope';
 import { examContext, mayView, type ExamSubjectInfo } from './exams.service';
 import { gradesOf } from './grading';
@@ -65,7 +69,22 @@ export interface ExcludedMarksRow {
   values: Record<string, string>;
 }
 
-type Cell = { status: MarkStatus; marks: number | null };
+export interface Cell {
+  status: MarkStatus;
+  marks: number | null;
+  /**
+   * Only on a total with internal exams added (exam-parts.ts): its own maximum (an exempt part is
+   * left out) and whether one of the parts was failed.
+   */
+  maxMarks?: number;
+  failed?: boolean;
+}
+
+/** Below the pass marks, or absent, in a subject that has pass marks. */
+export function isFailed(cell: Cell | undefined, passMarks: number | null): boolean {
+  if (!cell || passMarks === null || cell.status === 'EXEMPT') return false;
+  return cell.failed ?? (cell.status === 'ABSENT' || (cell.marks ?? 0) < passMarks);
+}
 
 const uploadCode = (n: number) => `MKS-${String(n).padStart(4, '0')}`;
 /** "Admission No" -> "admissionno": headings compared without case, spaces or signs. */
@@ -189,14 +208,10 @@ export function resultOf(subjects: ExamSubjectInfo[], cells: Map<string, Cell>) 
       continue;
     }
     if (cell.status === 'EXEMPT') continue;
-    maxTotal += s.maxMarks;
+    maxTotal += cell.maxMarks ?? s.maxMarks;
     if (s.passMarks !== null) passRule = true;
-    if (cell.status === 'ABSENT') {
-      if (s.passMarks !== null) failed = true;
-      continue;
-    }
-    total += cell.marks ?? 0;
-    if (s.passMarks !== null && (cell.marks ?? 0) < s.passMarks) failed = true;
+    if (isFailed(cell, s.passMarks)) failed = true;
+    total += cell.marks ?? 0; // null when ABSENT: counts as 0
   }
   const result: ExamResult = failed
     ? 'FAIL'
@@ -219,6 +234,17 @@ export function rank<T extends { studentId: string; total: number }>(
     const prev = sorted[i - 1];
     ranks.set(row.studentId, prev && prev.total === row.total ? ranks.get(prev.studentId)! : i + 1);
   });
+  return ranks;
+}
+
+/** Each section's own ranking, in one map (a student is in one section). */
+export function ranksPerSection<T extends { studentId: string; classId: string; total: number }>(
+  sections: { id: string }[],
+  rows: T[],
+): Map<string, number> {
+  const ranks = new Map<string, number>();
+  for (const s of sections)
+    for (const [id, r] of rank(rows.filter((row) => row.classId === s.id))) ranks.set(id, r);
   return ranks;
 }
 
@@ -546,7 +572,7 @@ export class MarksService {
           branchId: this.sectionOf(ctx.sections, sectionId).branchId,
         });
       }
-      const { rows, examRank, sectionRank, subjectRanks } = await computeResults(
+      const { subjects, rows, examRank, sectionRank, subjectRanks } = await computeResults(
         db,
         this.students,
         ctx,
@@ -588,7 +614,9 @@ export class MarksService {
           negativeMarks: ctx.exam.negativeMarks,
         },
         gradingScheme: ctx.scheme,
-        subjects: ctx.subjects,
+        /** Exams whose marks are added in the figures below (ADR-0043). */
+        internalExams: ctx.internalExams,
+        subjects,
         sections: shown,
         summary: {
           students: students.length,
@@ -751,7 +779,8 @@ async function cellsOf(db: Db, examId: string, studentIds: string[], subjects: E
  * Every participant's result in an exam: their subjects, marks, totals, result, grades, and
  * ranks in the exam and their section. Ranks are over EVERY participant (only those with
  * complete marks get one), so they are the same whoever looks: results, report cards,
- * overviews and the portal all use this.
+ * overviews and the portal all use this. Internal exams are added in (ADR-0043): use the
+ * `subjects` returned here (maximums added up), not the exam's own, to show the results.
  */
 export async function computeResults(db: Db, students: StudentsClient, ctx: ExamContext) {
   const participants = [
@@ -764,17 +793,15 @@ export async function computeResults(db: Db, students: StudentsClient, ctx: Exam
       )
     ).values(),
   ];
-  const cells = await cellsOf(
-    db,
-    ctx.exam.id,
-    participants.map((p) => p.studentId),
-    ctx.subjects,
-  );
+  const studentIds = participants.map((p) => p.studentId);
+  const external = await cellsOf(db, ctx.exam.id, studentIds, ctx.subjects);
+  const { subjects, cells, split } = await addInternalMarks(db, ctx, external, studentIds);
   const rows = participants.map((p) => {
     const own = cells.get(p.studentId) ?? new Map<string, Cell>();
     // The student's subjects: their section's, and any they already have a mark in.
-    const theirs = ctx.subjects.filter(
-      (s) => ctx.sectionSubjects.get(p.classId)?.has(s.subjectId) || own.has(s.subjectId),
+    const entered = external.get(p.studentId);
+    const theirs = subjects.filter(
+      (s) => ctx.sectionSubjects.get(p.classId)?.has(s.subjectId) || entered?.has(s.subjectId),
     );
     const result = resultOf(theirs, own);
     return {
@@ -787,13 +814,10 @@ export async function computeResults(db: Db, students: StudentsClient, ctx: Exam
   });
   const complete = rows.filter((r) => r.complete);
   const examRank = rank(complete);
-  const sectionRank = new Map<string, number>();
-  for (const s of ctx.sections) {
-    for (const [id, r] of rank(complete.filter((c) => c.classId === s.id))) sectionRank.set(id, r);
-  }
+  const sectionRank = ranksPerSection(ctx.sections, complete);
   // Each subject's rank over the whole exam, among the students with marks in it (ADR-0041).
   const subjectRanks = new Map<string, Record<string, number>>();
-  for (const s of ctx.subjects) {
+  for (const s of subjects) {
     const marked = rows
       .map((r) => ({ studentId: r.studentId, cell: r.cells.get(s.subjectId) }))
       .filter((r) => r.cell?.status === 'PRESENT')
@@ -803,7 +827,7 @@ export async function computeResults(db: Db, students: StudentsClient, ctx: Exam
       subjectRanks.get(id)![s.subjectId] = r;
     }
   }
-  return { rows, examRank, sectionRank, subjectRanks };
+  return { subjects, rows, split, examRank, sectionRank, subjectRanks };
 }
 
 /**

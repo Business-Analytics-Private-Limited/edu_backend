@@ -105,6 +105,11 @@ model Exam {
   subjects      ExamSubject[]
   marks         ExamMark[]
   uploads       MarksUpload[]
+  remarks       ExamRemark[]
+  /// The exams whose marks are added into this one (ADR-0043).
+  parts         ExamPart[]     @relation("ExamParts")
+  /// The exams this one is a part of.
+  partOf        ExamPart[]     @relation("PartOfExams")
 
   @@unique([organizationId, academicYearId, name])
   @@index([organizationId, academicYearId])
@@ -159,6 +164,52 @@ model ExamMark {
   @@index([examId, classId])
   @@index([studentId])
   @@map("exam_marks")
+}
+
+/// How another exam counts in an exam (ADR-0043).
+/// INTERNAL = its marks are added to this exam's marks (internal + external = total);
+/// CONSOLIDATED = it counts with a weight in this exam's consolidated report card.
+enum ExamPartKind {
+  INTERNAL
+  CONSOLIDATED
+}
+
+/// "Exam X takes in exam Y": an internal exam, or an exam of a consolidated report card.
+model ExamPart {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  examId         String       @map("exam_id") @db.Uuid
+  partExamId     String       @map("part_exam_id") @db.Uuid
+  kind           ExamPartKind
+  /// CONSOLIDATED only: its share in %. The exam itself takes what is left of 100.
+  weight         Decimal?     @db.Decimal(5, 2)
+
+  exam     Exam @relation("ExamParts", fields: [examId], references: [id], onDelete: Cascade)
+  partExam Exam @relation("PartOfExams", fields: [partExamId], references: [id], onDelete: Restrict)
+
+  @@unique([examId, partExamId])
+  @@index([partExamId])
+  @@map("exam_parts")
+}
+
+/// The class teacher's words about a student in an exam, printed on the report card (ADR-0043).
+model ExamRemark {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  examId         String   @map("exam_id") @db.Uuid
+  /// Plain ids (Students and Academic modules): the student's section and branch at the time.
+  studentId      String   @map("student_id") @db.Uuid
+  classId        String   @map("class_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  remark         String   @db.VarChar(300)
+  enteredBy      String   @map("entered_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  exam Exam @relation(fields: [examId], references: [id], onDelete: Cascade)
+
+  @@unique([examId, studentId])
+  @@map("exam_remarks")
 }
 
 /// One CSV upload of marks: who, when, the counts and the rows left out with their reasons.
@@ -235,9 +286,27 @@ model ReportCardSettings {
   signatureLabels String[] @default(["Class teacher", "Principal", "Parent"]) @map("signature_labels")
   /// Plain id of the logo in stored_files (Files module); PNG or JPG.
   logoFileId      String?  @map("logo_file_id") @db.Uuid
+  /// The brand color of headings, tables and lines, e.g. "#1d4ed8"; empty = plain grey (ADR-0043).
+  primaryColor    String?  @map("primary_color") @db.VarChar(7)
+  /// The logo, very light, in the middle of every page.
+  watermark       Boolean  @default(true)
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("report_card_settings")
+}
+
+/// A branch's principal's signature and stamp, printed at the foot of its report cards (ADR-0043).
+model BranchReportCardImages {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  organizationId  String   @map("organization_id") @db.Uuid
+  /// Plain id of the branch (Academic module).
+  branchId        String   @unique @map("branch_id") @db.Uuid
+  /// Plain ids in stored_files (Files module); PNG or JPG.
+  signatureFileId String?  @map("signature_file_id") @db.Uuid
+  stampFileId     String?  @map("stamp_file_id") @db.Uuid
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("branch_report_card_images")
 }
 
 // -------------------------------------------------------------------------------------------------

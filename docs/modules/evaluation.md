@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **Built**: part 1 (ADR-0035), part 2 (ADR-0037): syllabus, grades, report cards, overviews, portal results; intermediate (+2) colleges (ADR-0041): exam type patterns, negative marks, optional pass marks, subject ranks |
+| Status | **Built**: part 1 (ADR-0035), part 2 (ADR-0037): syllabus, grades, report cards, overviews, portal results; intermediate (+2) colleges (ADR-0041): exam type patterns, negative marks, optional pass marks, subject ranks; public exams and progress reports (ADR-0042); report cards part 2 (ADR-0043): internal + external exams, consolidated cards, remarks, brand color, signatures, live preview |
 | Code | `apps/evaluation/src/modules/evaluation/` (Evaluation service) |
-| Tables | `exam_types`, `exam_type_subjects`, `exams`, `exam_subjects`, `exam_marks`, `marks_uploads`, `grading_schemes`, `grading_bands`, `report_card_settings`, `public_exam_types`, `public_exam_papers`, `public_exam_results`, `public_exam_marks` (and `chapters` in Academic) |
-| Decisions | [ADR-0035](../adr/0035-evaluation-exams-and-marks.md), [ADR-0037](../adr/0037-evaluation-syllabus-grades-report-cards.md), [ADR-0041](../adr/0041-evaluation-for-intermediate-colleges.md), [ADR-0042](../adr/0042-public-exams-and-progress-reports.md) |
+| Tables | `exam_types`, `exam_type_subjects`, `exams`, `exam_subjects`, `exam_marks`, `marks_uploads`, `grading_schemes`, `grading_bands`, `report_card_settings`, `public_exam_types`, `public_exam_papers`, `public_exam_results`, `public_exam_marks`, `exam_parts`, `exam_remarks`, `branch_report_card_images` (and `chapters` in Academic) |
+| Decisions | [ADR-0035](../adr/0035-evaluation-exams-and-marks.md), [ADR-0037](../adr/0037-evaluation-syllabus-grades-report-cards.md), [ADR-0041](../adr/0041-evaluation-for-intermediate-colleges.md), [ADR-0042](../adr/0042-public-exams-and-progress-reports.md), [ADR-0043](../adr/0043-report-cards-part-2.md) |
 | Switched on by | the super admin, per organization (module key `evaluation`, needs `academic` and `students`) |
 
 ## In plain words
@@ -144,3 +144,34 @@ Rules tested in `test/evaluation-intermediate.e2e-spec.ts` and `exams.spec.ts`.
 | GET | `/exams/:id/results` | also `classFigures`: `students`, `averageTotal`, `topFive` |
 
 Rules tested in `test/public-exams.e2e-spec.ts` and `public-exams.spec.ts`.
+
+## Report cards, part 2 (ADR-0043)
+
+- **Which reports an organization has** (`report-types.ts`; the API refuses the others with 403, the web app hides them; `GET /report-card-settings` gives them as `reports`):
+
+  | Type | Report card | Internal + external | Consolidated | Progress report |
+  |---|---|---|---|---|
+  | School | yes | yes | yes | yes |
+  | Intermediate | yes | no | no | yes (the main one) |
+  | Degree, Engineering | yes | yes | no | no |
+
+- **Internal + external:** an exam may name internal exams. Their marks are added to its own, subject by subject, everywhere (results, ranks, overviews, cards, portal). A student must also reach each part's own pass marks; a missing part leaves the result INCOMPLETE. Example: 15 of 20 + 45 of 80 = 60 of 100.
+- **Consolidated report card:** an exam may name other exams with a weight in %; the exam itself takes the rest. Each subject is out of 100. Example: FA1 20 % and Annual 80 %, with 80 % and 60 % in Maths = 16 + 48 = 64. With `from` / `to`, only the exams of that period count and their weights are scaled up to 100 %.
+- **Rules for the exams chosen:** same academic year, held for every section of this exam, not themselves made of others. An exam is locked after its parts, a part is unlocked after the exams that use it, and an exam in use can't be deleted.
+- **Remarks:** one per student and exam, while the exam is open; printed on the report card and the consolidated card.
+- **Attendance on the card:** days marked, present, absent and late per month, from the start of the year to the exam's last day (needs the Attendance module).
+- **Look:** a brand color, the logo as a pale watermark, and a principal's signature and stamp per branch (PNG or JPG). The preview draws a made-up student with the settings as typed and saves nothing.
+
+| Method | Path | Permission |
+|---|---|---|
+| POST / PATCH | `/exams[/:id]` | also `internalExamIds: [id]`, `consolidatedExams: [{ examId, weight }]` (an empty list removes them) |
+| GET | `/exams`, `/exams/:id` | also `internalExams`, `consolidatedExams` (with `weight`) and `ownWeight` |
+| GET | `/exams/:id/consolidated-report-cards[/:studentId]?from=&to=` (all: also `sectionId`, `branchId`) | `evaluation.marks.view` (PDF) |
+| GET / PUT | `/exams/:id/remarks` (GET `?sectionId=`; PUT `{ sectionId, entries: [{ studentId, remark }] }`, an empty remark removes it) | `evaluation.marks.view` / `evaluation.marks.enter` at the section's branch |
+| PUT | `/report-card-settings` | also `primaryColor` (`#rrggbb`, empty = none) and `watermark` |
+| POST | `/report-card-settings/preview` | `evaluation.settings.update`: the settings as typed, `card: REPORT_CARD \| CONSOLIDATED \| PROGRESS`, `branchId?` (PDF) |
+| GET | `/report-card-settings/branches` | `evaluation.settings.update`: the branches the user looks after |
+| GET / PUT / DELETE | `/report-card-settings/branches/:branchId/signature`, `.../stamp` | `evaluation.settings.update` at the branch |
+| GET | `/portal/students/:id/exams/:examId/consolidated-report-card` | portal login linked to the student (LOCKED exams) |
+
+Rules tested in `test/report-cards.e2e-spec.ts` and `report-cards-part-2.spec.ts`.

@@ -89,9 +89,10 @@ export class PortalService {
     return this.evaluation.portalResult(actor.organizationId!, studentId, examId);
   }
 
-  reportCard(actor: CurrentUser, studentId: string, examId: string) {
+  /** The PDF of one exam, or of its consolidated report card (ADR-0043). */
+  reportCard(actor: CurrentUser, studentId: string, examId: string, consolidated = false) {
     this.checkResults(actor, studentId);
-    return this.evaluation.portalReportCard(actor.organizationId!, studentId, examId);
+    return this.evaluation.portalReportCard(actor.organizationId!, studentId, examId, consolidated);
   }
 
   private checkResults(actor: CurrentUser, studentId: string) {

@@ -19,7 +19,9 @@ import {
 import { BRANCH, fake, fakePrisma, ORG, OTHER_BRANCH, staff } from '@app/common/testing/fakes';
 import { memoryDb, schemaOf } from '@app/common/testing/memory-db';
 import { classFigures } from './marks.service';
-import { cpiSeries, monthly, ProgressReportsService } from './progress-reports.service';
+import { BranchImagesService } from './branch-images.service';
+import { monthly } from './monthly-attendance';
+import { cpiSeries, ProgressReportsService } from './progress-reports.service';
 import {
   overallOf,
   readHeading,
@@ -95,13 +97,17 @@ function setup(data: Record<string, object[]> = {}) {
     world.academic,
     students,
   );
+  const files = fake<FilesClient>();
+  const images = new BranchImagesService(prisma as never, audit, files, world.academic);
   const cards = new ReportCardsService(
     prisma as never,
     audit,
-    fake<FilesClient>(),
+    files,
     world.tenant,
     world.academic,
     students,
+    attendance,
+    images,
   );
   const reports = new ProgressReportsService(
     prisma as never,
@@ -112,6 +118,7 @@ function setup(data: Record<string, object[]> = {}) {
     attendance,
     publicExams,
     cards,
+    images,
   );
   return { db, audit, attendance, publicExams, reports };
 }
@@ -232,12 +239,13 @@ describe('progress report calculations', () => {
   it('attendance per month', () => {
     expect(monthly(ATTENDANCE)).toEqual({
       months: [
-        { month: '2026-06', marked: 1, present: 0, absent: 1 },
-        { month: '2026-07', marked: 4, present: 2.5, absent: 0.5 },
+        { month: '2026-06', marked: 1, present: 0, absent: 1, late: 0 },
+        { month: '2026-07', marked: 4, present: 2.5, absent: 0.5, late: 1 },
       ],
       marked: 5,
       present: 2.5,
       absent: 1.5,
+      late: 1,
       percentage: 62.5,
     });
   });

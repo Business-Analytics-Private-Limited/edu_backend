@@ -5,15 +5,25 @@
  *
  * Per student: the organization and logo; the student's details; for each exam type a table of
  * its exams with the class average and the five best totals on the right; public exam results;
- * attendance per month; signatures and the footer note.
+ * attendance per month; signatures (with the branch's signature and stamp) and the footer note.
+ * In the organization's brand color with its watermark (pdf-branding.ts, ADR-0043).
  */
 import PDFDocument from 'pdfkit';
+import {
+  brand,
+  colorsOf,
+  drawFoot,
+  FOOT_ABOVE,
+  FOOT_BELOW,
+  type DrawImage,
+  type PdfFoot,
+  type PdfLook,
+} from './pdf-branding';
 import type { ProgressReport } from './progress-reports.service';
 
-export interface ProgressReportPage {
+export interface ProgressReportPage extends PdfLook, PdfFoot {
   report: ProgressReport;
-  settings: { headerLine: string | null; footerNote: string | null; signatureLabels: string[] };
-  logo: Buffer | null;
+  headerLine: string | null;
 }
 
 const LEFT = 36;
@@ -23,6 +33,7 @@ const ROW = 15;
 const MAX_SUBJECTS_WITH_RANKS = 4;
 
 type Doc = PDFKit.PDFDocument;
+type Colors = ReturnType<typeof colorsOf>;
 type Column = { label: string; w: number; align?: 'left' | 'right'; shade?: boolean };
 
 export function progressReportsPdf(pages: ProgressReportPage[]): Promise<Buffer> {
@@ -33,19 +44,23 @@ export function progressReportsPdf(pages: ProgressReportPage[]): Promise<Buffer>
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
     doc.info.Title = 'Progress report';
-    for (const page of pages) drawReport(doc, page);
     if (pages.length === 0) {
       doc.addPage();
       doc.fontSize(12).text('No students to show.', LEFT, 40);
+    } else {
+      const draw = brand(doc, pages[0]);
+      for (const page of pages) drawReport(doc, draw, page);
     }
     doc.end();
   });
 }
 
-function drawReport(doc: Doc, { report, settings, logo }: ProgressReportPage) {
+function drawReport(doc: Doc, draw: DrawImage, page: ProgressReportPage) {
+  const { report } = page;
+  const colors = colorsOf(page.primaryColor);
   doc.addPage();
   const width = doc.page.width - LEFT * 2;
-  let y = drawHeader(doc, report, settings, logo, width);
+  let y = drawHeader(doc, draw, page, width);
 
   if (report.examTypes.length === 0) {
     doc.font('Helvetica').fontSize(10).fillColor('#000');
@@ -61,46 +76,41 @@ function drawReport(doc: Doc, { report, settings, logo }: ProgressReportPage) {
     );
     y = doc.y + 8;
   }
-  for (const type of report.examTypes) y = drawExamType(doc, type, y, width);
-  y = drawPublicExams(doc, report.publicExams, y, width);
-  if (report.attendance) y = drawAttendance(doc, report.attendance, y, width);
-  drawFoot(doc, settings, y, width);
+  for (const type of report.examTypes) y = drawExamType(doc, type, colors, y, width);
+  y = drawPublicExams(doc, report.publicExams, colors, y, width);
+  if (report.attendance) y = drawAttendance(doc, report.attendance, colors, y, width);
+  const foot = room(doc, y, FOOT_ABOVE + FOOT_BELOW) + FOOT_ABOVE;
+  drawFoot(doc, draw, page, foot, LEFT, width);
 }
 
 function drawHeader(
   doc: Doc,
-  report: ProgressReport,
-  settings: ProgressReportPage['settings'],
-  logo: Buffer | null,
+  draw: DrawImage,
+  { report, headerLine, logo, primaryColor }: ProgressReportPage,
   width: number,
 ) {
-  if (logo) {
-    try {
-      doc.image(logo, LEFT, 30, { fit: [56, 56] });
-    } catch {
-      // A logo pdfkit can't read is left out rather than failing the report.
-    }
-  }
+  const colors = colorsOf(primaryColor);
+  draw(logo, LEFT, 30, [56, 56]);
   const middle = { width: width - 130, align: 'center' as const };
   doc.font('Helvetica-Bold').fontSize(15).fillColor('#000');
   doc.text(report.organizationName, LEFT + 65, 32, middle);
   doc.font('Helvetica').fontSize(8).fillColor('#444');
-  if (settings.headerLine) doc.text(settings.headerLine, LEFT + 65, doc.y + 1, middle);
+  if (headerLine) doc.text(headerLine, LEFT + 65, doc.y + 1, middle);
   const { from, to } = report.period;
   const period =
     from || to ? ` (${from ? shortDate(from) : 'start'} to ${to ? shortDate(to) : 'today'})` : '';
-  doc.font('Helvetica-Bold').fontSize(11).fillColor('#000');
-  doc.text(`Progress report${period}`, LEFT + 65, doc.y + 4, middle);
-  let y = Math.max(92, doc.y + 8);
-  line(doc, y, width, '#999');
-  y += 8;
+  let y = Math.max(92, doc.y + 6);
+  doc.rect(LEFT, y, width, 20).fill(colors.bar);
+  doc.font('Helvetica-Bold').fontSize(11).fillColor(colors.onBar);
+  doc.text(`Progress report${period}`, LEFT, y + 5.5, { width, align: 'center' });
+  y += 28;
 
   const s = report.student;
   const fields: [string, string][] = [
     ['Student', s.fullName],
     ['Admission no', s.admissionNo],
     ['Parent', s.parentName ?? ''],
-    ['Section', s.section],
+    ['Section', s.rollNo ? `${s.section} (roll no ${s.rollNo})` : s.section],
     ['Branch', s.branch],
     ['Academic year', s.academicYear],
   ];
@@ -119,7 +129,13 @@ function drawHeader(
   return y + 2;
 }
 
-function drawExamType(doc: Doc, t: ProgressReport['examTypes'][number], y: number, width: number) {
+function drawExamType(
+  doc: Doc,
+  t: ProgressReport['examTypes'][number],
+  colors: Colors,
+  y: number,
+  width: number,
+) {
   const withRanks = t.subjects.length <= MAX_SUBJECTS_WITH_RANKS;
   const columns: Column[] = [
     { label: 'No', w: 2, align: 'left' },
@@ -159,12 +175,13 @@ function drawExamType(doc: Doc, t: ProgressReport['examTypes'][number], y: numbe
     e.classFigures.averageTotal === null ? '-' : e.classFigures.averageTotal.toFixed(1),
     ...[0, 1, 2, 3, 4].map((n) => fmt(e.classFigures.topFive[n])),
   ]);
-  return drawTable(doc, `${t.type.name}`, columns, rows, y, width);
+  return drawTable(doc, t.type.name, columns, rows, colors, y, width);
 }
 
 function drawPublicExams(
   doc: Doc,
   { results, overall }: ProgressReport['publicExams'],
+  colors: Colors,
   start: number,
   width: number,
 ) {
@@ -198,7 +215,7 @@ function drawPublicExams(
       r.note,
     ].filter(Boolean);
     const title = `Public exam: ${r.type.name}${numbers.length ? ` (${numbers.join(', ')})` : ''}`;
-    y = drawTable(doc, title, columns, [row], y, width);
+    y = drawTable(doc, title, columns, [row], colors, y, width);
   }
   if (overall) {
     y = room(doc, y, 20);
@@ -216,6 +233,7 @@ function drawPublicExams(
 function drawAttendance(
   doc: Doc,
   a: NonNullable<ProgressReport['attendance']>,
+  colors: Colors,
   y: number,
   width: number,
 ) {
@@ -224,6 +242,7 @@ function drawAttendance(
     { label: 'Days marked', w: 4 },
     { label: 'Present', w: 4 },
     { label: 'Absent', w: 4 },
+    { label: 'Came late', w: 4 },
   ];
   const rows = a.months.map((m) => [
     new Date(`${m.month}-01`).toLocaleDateString('en-GB', {
@@ -234,29 +253,11 @@ function drawAttendance(
     fmt(m.marked),
     fmt(m.present),
     fmt(m.absent),
+    fmt(m.late),
   ]);
-  rows.push(['Total', fmt(a.marked), fmt(a.present), fmt(a.absent)]);
+  rows.push(['Total', fmt(a.marked), fmt(a.present), fmt(a.absent), fmt(a.late)]);
   const title = `Attendance${a.percentage === null ? '' : `: ${a.percentage} %`}`;
-  return drawTable(doc, title, columns, rows, y, width * 0.6);
-}
-
-function drawFoot(doc: Doc, settings: ProgressReportPage['settings'], y: number, width: number) {
-  const top = room(doc, y + 30, 40);
-  const n = Math.max(settings.signatureLabels.length, 1);
-  settings.signatureLabels.forEach((label, i) => {
-    const x = LEFT + i * (width / n);
-    doc
-      .moveTo(x + 10, top)
-      .lineTo(x + width / n - 10, top)
-      .strokeColor('#999')
-      .stroke();
-    doc.font('Helvetica').fontSize(8).fillColor('#000');
-    doc.text(label, x, top + 4, { width: width / n, align: 'center' });
-  });
-  if (settings.footerNote) {
-    doc.font('Helvetica').fontSize(7).fillColor('#555');
-    doc.text(settings.footerNote, LEFT, top + 20, { width, align: 'center' });
-  }
+  return drawTable(doc, title, columns, rows, colors, y, width * 0.7);
 }
 
 /** A titled table; the heading row is repeated on a new page. Returns where the next part starts. */
@@ -265,6 +266,7 @@ function drawTable(
   title: string,
   columns: Column[],
   rows: string[][],
+  colors: Colors,
   start: number,
   width: number,
 ) {
@@ -274,13 +276,13 @@ function drawTable(
     values.forEach((value, i) => {
       const w = columns[i].w * unit;
       if (bold || columns[i].shade) {
-        doc.rect(x, y, w, ROW).fill(bold ? '#e8e8e8' : '#f6f6f6');
+        doc.rect(x, y, w, ROW).fill(bold ? colors.bar : colors.light);
       }
       doc.rect(x, y, w, ROW).lineWidth(0.4).strokeColor('#bbb').stroke();
       doc
         .font(bold ? 'Helvetica-Bold' : 'Helvetica')
         .fontSize(7)
-        .fillColor('#000');
+        .fillColor(bold ? colors.onBar : '#000');
       doc.text(value, x + 2, y + 4.5, {
         width: w - 4,
         height: 8,
@@ -318,14 +320,6 @@ function room(doc: Doc, y: number, height: number) {
   if (y + height <= doc.page.height - BOTTOM) return y;
   doc.addPage();
   return 36;
-}
-
-function line(doc: Doc, y: number, width: number, color: string) {
-  doc
-    .moveTo(LEFT, y)
-    .lineTo(LEFT + width, y)
-    .strokeColor(color)
-    .stroke();
 }
 
 /** 78 -> "78", 78.456 -> "78.46", nothing -> "-". */

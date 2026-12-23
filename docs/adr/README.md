@@ -47,7 +47,8 @@ Each file records one significant decision: the context, the decision, and its c
 | [0039](0039-independent-attendance-module.md) | Attendance as an independent module: settings per branch, periods, staff, leave, import, devices, alerts, reports, dashboards | Accepted; extends ADR-0021 |
 | [0040](0040-services-now-sharding-next.md) | Split the backend into a gateway and nine services, each with its own database; tenant sharding next | Accepted; carries out ADR-0024 except sharding |
 | [0041](0041-evaluation-for-intermediate-colleges.md) | Evaluation for intermediate (+2) colleges: exam type patterns, negative marks, optional pass marks, subject ranks, old mark sheets | Accepted; amends ADR-0035 and ADR-0037 |
-| [0042](0042-public-exams-and-progress-reports.md) | Public exams, progress reports with the CPI, and marks reports | Accepted |
+| [0042](0042-public-exams-and-progress-reports.md) | Public exams, progress reports with the CPI, and marks reports | Accepted; its point 7 replaced by ADR-0043 for reports |
+| [0043](0043-report-cards-part-2.md) | Report cards, part 2: internal and consolidated exams, remarks, branding, and reports by organization type | Accepted |
 
 Template for new ADRs:
 
