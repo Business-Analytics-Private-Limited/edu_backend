@@ -269,6 +269,7 @@ export class ProgressReportsService {
         of: (studentId: string) => {
           const r = byStudent.get(studentId);
           if (!r || r.cells.size === 0) return null;
+          const attended = wrote(r.cells);
           return {
             marks: Object.fromEntries(r.cells),
             subjectRanks: subjectRanks.get(studentId) ?? {},
@@ -276,8 +277,9 @@ export class ProgressReportsService {
             maxTotal: r.maxTotal,
             percentage: r.percentage,
             result: r.result,
-            rank: examRank.get(studentId) ?? null,
-            attended: wrote(r.cells),
+            // No rank for someone who missed the whole exam: it would only be "last".
+            rank: attended ? (examRank.get(studentId) ?? null) : null,
+            attended,
           };
         },
       });

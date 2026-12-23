@@ -324,7 +324,7 @@ describe('ProgressReportsService', () => {
       { total: 90, percentage: 60, cpi: 70, classFigures: { averageTotal: 90, topFive: [90] } },
     ]);
     const sita = await reports.one(ORG, 'sita', { from: '2026-07-10' }, admin);
-    expect(sita.examTypes[0].exams).toMatchObject([{ name: 'Mains 2', cpi: null }]);
+    expect(sita.examTypes[0].exams).toMatchObject([{ name: 'Mains 2', cpi: null, rank: null }]);
   });
 
   it('refuses other branches, unknown students and turned-around dates', async () => {
