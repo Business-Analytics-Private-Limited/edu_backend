@@ -19,6 +19,9 @@
  * subjectsBySection in exam-scope.ts, with its two fallbacks for half-finished set-ups).
  * Each subject may carry a "portion" note: what the exam covers ("Ch 1-4, Trigonometry").
  *
+ * Exams made of other exams (ADR-0043): internal exams added to the marks, and the exams of a
+ * consolidated report card with their weights; see exam-parts.ts.
+ *
  * Intermediate (+2) exams (ADR-0041): a subject may have no pass marks (JEE, EAMCET, NEET: marks
  * and ranks only); an exam may allow negative marks (down to minus the subject's maximum); and a
  * new exam without a subject list takes its type's pattern (exam-types.service.ts), keeping the
@@ -43,6 +46,7 @@ import {
   SubjectOptionsQuery,
   UpdateExamDto,
 } from './dto/evaluation.dto';
+import { partRows, partsOf, PARTS_INCLUDE } from './exam-parts';
 import { participantsOf, sectionsOf, subjectsBySection, type ExamSection } from './exam-scope';
 import { toScheme, type Scheme } from './grading';
 
@@ -106,7 +110,7 @@ export async function examContext(
 ) {
   const exam = await db.exam.findFirst({
     where: { id, organizationId },
-    include: { subjects: { orderBy: { sortOrder: 'asc' } }, examType: true },
+    include: { subjects: { orderBy: { sortOrder: 'asc' } }, examType: true, ...PARTS_INCLUDE },
   });
   if (!exam || (actor && !mayView(actor, exam))) throw new NotFoundException('Exam not found');
   const [organization, tree, subjectRows, chapters, links, scheme] = await Promise.all([
@@ -138,7 +142,17 @@ export async function examContext(
     sections,
     subjects.map((s) => s.subjectId),
   );
-  return { exam, subjects, sections, sectionSubjects, tree, scheme, organization };
+  return {
+    exam,
+    subjects,
+    sections,
+    sectionSubjects,
+    tree,
+    scheme,
+    organization,
+    /** internalExams, consolidatedExams and ownWeight (ADR-0043). */
+    ...partsOf(exam.parts),
+  };
 }
 
 @Injectable()
@@ -167,6 +181,7 @@ export class ExamsService {
         include: {
           examType: { select: { name: true, code: true } },
           _count: { select: { subjects: true, marks: true } },
+          ...PARTS_INCLUDE,
         },
         orderBy: [{ startsOn: 'desc' }, { name: 'asc' }],
       });
@@ -191,6 +206,7 @@ export class ExamsService {
         negativeMarks: e.negativeMarks,
         subjectCount: _count.subjects,
         marksEntered: _count.marks,
+        ...partsOf(e.parts),
       }));
     });
   }
@@ -198,14 +214,8 @@ export class ExamsService {
   /** One exam: subjects, and per section the students and how many marks are in. */
   get(organizationId: string, id: string, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const { exam, subjects, sections, sectionSubjects, tree, scheme } = await examContext(
-        db,
-        this.tenant,
-        this.academic,
-        organizationId,
-        id,
-        actor,
-      );
+      const ctx = await examContext(db, this.tenant, this.academic, organizationId, id, actor);
+      const { exam, subjects, sections, sectionSubjects, tree, scheme } = ctx;
       const [year, branch, participants, entered, uploads] = await Promise.all([
         this.academic.academicYear(organizationId, exam.academicYearId),
         exam.branchId
@@ -240,6 +250,10 @@ export class ExamsService {
         status: exam.status,
         /** Marks may go below zero (negative marking, ADR-0041). */
         negativeMarks: exam.negativeMarks,
+        /** Exams added into this one, and those of its consolidated report card (ADR-0043). */
+        internalExams: ctx.internalExams,
+        consolidatedExams: ctx.consolidatedExams,
+        ownWeight: ctx.ownWeight,
         /** The grades used (the exam's own, or the default); `own` = chosen for this exam. */
         gradingScheme: scheme
           ? { id: scheme.id, name: scheme.name, own: exam.gradingSchemeId !== null }
@@ -373,6 +387,22 @@ export class ExamsService {
         (await this.subjectsFromPattern(organizationId, tree, sections, type.subjects, type.name));
       await this.checkSubjects(db, organizationId, subjects, dto.startsOn, dto.endsOn);
       if (dto.gradingSchemeId) await this.checkScheme(db, organizationId, dto.gradingSchemeId);
+      const parts = await partRows(
+        db,
+        {
+          id: null,
+          organizationId,
+          organizationType: organization.type,
+          academicYearId: dto.academicYearId,
+          sections,
+        },
+        tree,
+        {
+          internalExamIds: dto.internalExamIds ?? [],
+          consolidatedExams: dto.consolidatedExams ?? [],
+        },
+        actor,
+      );
 
       const exam = await db.exam.create({
         data: {
@@ -390,6 +420,9 @@ export class ExamsService {
           subjects: { create: this.subjectRows(organizationId, subjects) },
         },
       });
+      if (parts.length > 0) {
+        await db.examPart.createMany({ data: parts.map((p) => ({ ...p, examId: exam.id })) });
+      }
       await this.audit.log(db, actor, {
         action: 'create',
         entity: 'exam',
@@ -401,6 +434,8 @@ export class ExamsService {
           appliesTo: tree.label(dto.classId),
           subjects: subjects.length,
           negativeMarks: exam.negativeMarks,
+          internalExams: parts.filter((p) => p.kind === 'INTERNAL').length,
+          consolidatedExams: parts.filter((p) => p.kind === 'CONSOLIDATED').length,
         },
       });
       return { id: exam.id, name: exam.name, sections: sections.length };
@@ -409,7 +444,8 @@ export class ExamsService {
 
   update(organizationId: string, id: string, dto: UpdateExamDto, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const { exam } = await examContext(db, this.tenant, this.academic, organizationId, id, actor);
+      const ctx = await examContext(db, this.tenant, this.academic, organizationId, id, actor);
+      const { exam } = ctx;
       assertCan(actor, 'evaluation.exam.update', placeOfExam(exam));
       if (exam.status === 'LOCKED')
         throw new BadRequestException('The exam is locked: unlock it first');
@@ -451,6 +487,31 @@ export class ExamsService {
           );
         }
       }
+      if (dto.internalExamIds || dto.consolidatedExams) {
+        // A list left out stays as it is.
+        const parts = await partRows(
+          db,
+          {
+            id,
+            organizationId,
+            organizationType: ctx.organization.type,
+            academicYearId: exam.academicYearId,
+            sections: ctx.sections,
+          },
+          ctx.tree,
+          {
+            internalExamIds: dto.internalExamIds ?? ctx.internalExams.map((e) => e.id),
+            consolidatedExams:
+              dto.consolidatedExams ??
+              ctx.consolidatedExams.map((e) => ({ examId: e.id, weight: e.weight })),
+          },
+          actor,
+        );
+        await db.examPart.deleteMany({ where: { examId: id } });
+        if (parts.length > 0) {
+          await db.examPart.createMany({ data: parts.map((p) => ({ ...p, examId: id })) });
+        }
+      }
       await db.exam.update({
         where: { id },
         data: {
@@ -468,7 +529,7 @@ export class ExamsService {
         entity: 'exam',
         entityId: id,
         branchId: exam.branchId,
-        details: { ...dto, subjects: dto.subjects?.length } as Prisma.InputJsonValue,
+        details: { ...dto, subjects: dto.subjects?.length } as unknown as Prisma.InputJsonValue,
       });
       return { id, updated: true };
     });
@@ -482,6 +543,12 @@ export class ExamsService {
       if (marks > 0) {
         throw new BadRequestException(
           `${marks} mark(s) are entered for this exam: lock it instead of deleting it`,
+        );
+      }
+      const use = await this.usedBy(db, organizationId, id);
+      if (use) {
+        throw new BadRequestException(
+          `This exam is a part of "${use.exam.name}": take it out there first (Edit exam)`,
         );
       }
       await db.exam.delete({ where: { id } });
@@ -499,9 +566,25 @@ export class ExamsService {
   /** Lock (no more marks) or unlock an exam. */
   setStatus(organizationId: string, id: string, status: ExamStatus, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
-      const { exam } = await examContext(db, this.tenant, this.academic, organizationId, id, actor);
+      const ctx = await examContext(db, this.tenant, this.academic, organizationId, id, actor);
+      const { exam } = ctx;
       assertCan(actor, 'evaluation.exam.update', placeOfExam(exam));
       if (exam.status === status) return { id, status };
+      // A locked exam's result is final, so everything it is made of must be final too (ADR-0043).
+      const openPart = [...ctx.internalExams, ...ctx.consolidatedExams].find(
+        (e) => e.status === 'OPEN',
+      );
+      if (status === 'LOCKED' && openPart) {
+        throw new BadRequestException(
+          `Lock "${openPart.name}" first: its marks are a part of this exam`,
+        );
+      }
+      const use = await this.usedBy(db, organizationId, id, 'LOCKED');
+      if (status === 'OPEN' && use) {
+        throw new BadRequestException(
+          `Unlock "${use.exam.name}" first: this exam's marks are a part of it`,
+        );
+      }
       await db.exam.update({ where: { id }, data: { status } });
       await this.audit.log(db, actor, {
         action: status === 'LOCKED' ? 'lock' : 'unlock',
@@ -515,6 +598,14 @@ export class ExamsService {
   }
 
   // --- checks ------------------------------------------------------------------------------------
+
+  /** An exam (of this status) that takes in this one as an internal or consolidated exam. */
+  private usedBy(db: Db, organizationId: string, id: string, status?: ExamStatus) {
+    return db.examPart.findFirst({
+      where: { organizationId, partExamId: id, ...(status && { exam: { is: { status } } }) },
+      include: { exam: { select: { name: true } } },
+    });
+  }
 
   private async checkType(db: Db, organizationId: string, examTypeId: string) {
     const type = await db.examType.findFirst({

@@ -25,6 +25,14 @@ export interface Upload {
 /** The largest file accepted (5 MB). Upload handlers stop reading beyond it. */
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
+/** 400 unless an upload is a PNG or JPG, by its first bytes: the images a PDF can hold. */
+export function assertPngOrJpg(upload: Upload | undefined, what: string) {
+  const head = upload?.buffer?.toString('hex', 0, 4) ?? '';
+  if (upload && !head.startsWith('89504e47') && !head.startsWith('ffd8ff')) {
+    throw new BadRequestException(`${what} must be a PNG or JPG image`);
+  }
+}
+
 export interface StoredFileInfo {
   id: string;
   organizationId: string;

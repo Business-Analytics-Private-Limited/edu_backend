@@ -9,6 +9,7 @@
  *   GET    /api/v1/portal/students/:id/exams                         (locked exams, ADR-0037)
  *   GET    /api/v1/portal/students/:id/exams/:examId
  *   GET    /api/v1/portal/students/:id/exams/:examId/report-card     (PDF)
+ *   GET    /api/v1/portal/students/:id/exams/:examId/consolidated-report-card   (PDF, ADR-0043)
  *
  * Staff give and remove portal logins on a student's page: Students service
  * (portal-access.controller.ts).
@@ -98,7 +99,22 @@ export class PortalController {
     @CurrentUser() user: CurrentUserType,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { pdf, fileName } = await this.portal.reportCard(user, id, examId);
+    return this.sendPdf(res, await this.portal.reportCard(user, id, examId));
+  }
+
+  @Get('portal/students/:id/exams/:examId/consolidated-report-card')
+  @PortalUser()
+  @ApiProduces('application/pdf')
+  async consolidatedReportCard(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('examId', ParseUUIDPipe) examId: string,
+    @CurrentUser() user: CurrentUserType,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.sendPdf(res, await this.portal.reportCard(user, id, examId, true));
+  }
+
+  private sendPdf(res: Response, { pdf, fileName }: { pdf: Buffer; fileName: string }) {
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Length': String(pdf.length),

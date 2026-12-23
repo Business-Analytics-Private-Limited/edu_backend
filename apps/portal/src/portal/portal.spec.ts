@@ -73,7 +73,7 @@ describe('PortalService', () => {
   it('reads attendance and asks for leave through the Attendance service', async () => {
     const { attendance, service } = setup();
     const user = parent([S1]);
-    attendance.forStudent.mockResolvedValue({ counts: {} });
+    attendance.forStudent.mockResolvedValue({ counts: {} } as never);
     await service.attendance(user, S1, { from: '2026-06-01', to: '2026-06-30' });
     expect(attendance.forStudent).toHaveBeenCalledWith(ORG, S1, '2026-06-01', '2026-06-30');
     const leave = { fromDate: '2026-12-10', toDate: '2026-12-10', reason: 'Fever' };
@@ -99,7 +99,9 @@ describe('PortalService', () => {
     await service.reportCard(user, S1, 'e1');
     expect(evaluation.portalExams).toHaveBeenCalledWith(ORG, S1);
     expect(evaluation.portalResult).toHaveBeenCalledWith(ORG, S1, 'e1');
-    expect(evaluation.portalReportCard).toHaveBeenCalledWith(ORG, S1, 'e1');
+    expect(evaluation.portalReportCard).toHaveBeenCalledWith(ORG, S1, 'e1', false);
+    service.reportCard(parent([S1]), S1, 'e1', true);
+    expect(evaluation.portalReportCard).toHaveBeenLastCalledWith(ORG, S1, 'e1', true);
     expect(() => service.exams(parent([S1], { enabledModules: ['portal'] }), S1)).toThrow(
       'Results are not switched on for your school',
     );

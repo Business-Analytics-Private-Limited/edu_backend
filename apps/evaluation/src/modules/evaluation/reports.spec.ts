@@ -10,6 +10,7 @@ import {
   StreamableFile,
 } from '@nestjs/common';
 import type { AuditService } from '@app/common/audit/audit.service';
+import type { AttendanceClient } from '@app/common/clients/attendance.client';
 import type { FilesClient } from '@app/common/clients/files.client';
 import type { IdentityClient } from '@app/common/clients/identity.client';
 import type { StudentsClient } from '@app/common/clients/students.client';
@@ -34,6 +35,7 @@ import {
   staff,
 } from '@app/common/testing/fakes';
 import { memoryDb, schemaOf } from '@app/common/testing/memory-db';
+import { BranchImagesService } from './branch-images.service';
 import { EvaluationController } from './evaluation.controller';
 import { ExamTypesService } from './exam-types.service';
 import { ExamsService } from './exams.service';
@@ -42,6 +44,8 @@ import { InternalEvaluationController } from './internal-evaluation.controller';
 import { MarksService } from './marks.service';
 import { OverviewService } from './overview.service';
 import { reportCardsPdf, type ReportCardData } from './report-card-pdf';
+import { RemarksService } from './remarks.service';
+import { ReportCardPreviewService } from './report-card-preview.service';
 import { ReportCardsService } from './report-cards.service';
 
 const EVALUATION = [
@@ -181,6 +185,9 @@ function setup(changes: Parameters<typeof academicWorld>[0] = {}) {
     students,
   );
   const overview = new OverviewService(prisma as never, world.tenant, world.academic, students);
+  const attendance = fake<AttendanceClient>();
+  attendance.forStudent.mockResolvedValue({ percentage: null, days: [] } as never);
+  const images = new BranchImagesService(prisma as never, audit, files, world.academic);
   const cards = new ReportCardsService(
     prisma as never,
     audit,
@@ -188,6 +195,8 @@ function setup(changes: Parameters<typeof academicWorld>[0] = {}) {
     world.tenant,
     world.academic,
     students,
+    attendance,
+    images,
   );
   return { world, db, prisma, audit, files, exams, marks, overview, cards };
 }
@@ -369,13 +378,15 @@ describe('ReportCardsService settings and logo', () => {
     const { cards } = setup();
     expect(await cards.getSettings(ORG, mainAdmin)).toEqual({
       title: 'Progress report',
+      primaryColor: null,
+      watermark: true,
+      reports: { reportCard: true, internalExams: true, consolidated: true, progressReport: true },
       headerLine: null,
       footerNote: null,
       signatureLabels: ['Class teacher', 'Principal', 'Parent'],
       hasLogo: false,
     });
-    // Thrown before any database work.
-    expect(() => cards.getSettings(ORG, nobody)).toThrow(NotFoundException);
+    await expect(cards.getSettings(ORG, nobody)).rejects.toThrow(NotFoundException);
   });
 
   it('saves settings with trimmed text and empty lines as none', async () => {
@@ -392,6 +403,8 @@ describe('ReportCardsService settings and logo', () => {
     );
     expect(saved).toEqual({
       title: 'Report',
+      primaryColor: null,
+      watermark: true,
       headerLine: 'Affiliated',
       footerNote: null,
       signatureLabels: ['Teacher'],
@@ -567,6 +580,7 @@ describe('ReportCardsService for the portal', () => {
     const r = await cards.portalResult(ORG, examId, 'sita');
     expect(r.exam).toEqual({
       id: examId,
+      consolidated: false,
       name: 'Unit test 1',
       examType: 'Weekly test',
       startsOn: '2026-09-10',
@@ -613,6 +627,17 @@ describe('ReportCardsService for the portal', () => {
 });
 
 describe('reportCardsPdf', () => {
+  const paper = (extra: Partial<ReportCardData['subjects'][number]>) => ({
+    name: 'Maths',
+    maxMarks: 100,
+    passMarks: 35,
+    marks: '',
+    grade: null,
+    failed: false,
+    split: null,
+    inExams: [],
+    ...extra,
+  });
   const card = (extra: Partial<ReportCardData> = {}): ReportCardData => ({
     organizationName: 'Sunrise',
     branchName: 'Main',
@@ -621,11 +646,18 @@ describe('reportCardsPdf', () => {
     footerNote: 'Keep it safe',
     signatureLabels: ['Teacher', 'Principal'],
     logo: null,
+    primaryColor: null,
+    watermark: true,
+    signature: null,
+    stamp: null,
+    exams: null,
+    attendance: null,
+    remark: null,
     exam: { name: 'Unit test', type: 'Weekly', year: '2026-27', dates: '2026-09-10 to 2026-09-12' },
     student: { fullName: 'Ravi', admissionNo: 'A1', rollNo: '1', section: 'Class 1 A' },
     subjects: [
-      { name: 'Maths', maxMarks: 100, passMarks: 35, marks: '90', grade: 'A', failed: false },
-      { name: 'Science', maxMarks: 50, passMarks: 18, marks: 'AB', grade: 'C', failed: true },
+      paper({ name: 'Maths', marks: '90', grade: 'A' }),
+      paper({ name: 'Science', maxMarks: 50, passMarks: 18, marks: 'AB', failed: true }),
     ],
     total: 90,
     maxTotal: 150,
@@ -652,9 +684,7 @@ describe('reportCardsPdf', () => {
       footerNote: null,
       signatureLabels: [],
       student: { fullName: 'Gita', admissionNo: 'N1', rollNo: null, section: 'N1' },
-      subjects: [
-        { name: 'Maths', maxMarks: 100, passMarks: 35, marks: '', grade: null, failed: false },
-      ],
+      subjects: [paper({ name: 'Maths' })],
       percentage: null,
       result: 'INCOMPLETE',
       grade: null,
@@ -708,6 +738,16 @@ describe('InternalEvaluationController', () => {
   });
 });
 
+describe('InternalEvaluationController: the consolidated card', () => {
+  it('asks for the consolidated PDF', async () => {
+    const cards = fake<ReportCardsService>();
+    cards.forPortal.mockResolvedValue({ pdf: Buffer.from('%PDF'), fileName: 'c.pdf' } as never);
+    const c = new InternalEvaluationController(fake() as never, cards);
+    await c.portalConsolidatedCard(ORG, 'ravi', 'e1', { set: jest.fn() } as never);
+    expect(cards.forPortal).toHaveBeenCalledWith(ORG, 'e1', 'ravi', true);
+  });
+});
+
 describe('EvaluationController', () => {
   const services = () => ({
     types: fake<ExamTypesService>(),
@@ -716,9 +756,22 @@ describe('EvaluationController', () => {
     schemes: fake<GradingSchemesService>(),
     cards: fake<ReportCardsService>(),
     overview: fake<OverviewService>(),
+    images: fake<BranchImagesService>(),
+    previews: fake<ReportCardPreviewService>(),
+    remarks: fake<RemarksService>(),
   });
   const controller = (s: ReturnType<typeof services>) =>
-    new EvaluationController(s.types, s.exams, s.marks, s.schemes, s.cards, s.overview);
+    new EvaluationController(
+      s.types,
+      s.exams,
+      s.marks,
+      s.schemes,
+      s.cards,
+      s.overview,
+      s.images,
+      s.previews,
+      s.remarks,
+    );
   const u = admin;
 
   it('passes each route to its service', async () => {
@@ -775,6 +828,42 @@ describe('EvaluationController', () => {
         [ORG, { academicYearId: YEAR }, u],
       ],
     ]);
+  });
+
+  it('passes branch images, previews, remarks and consolidated cards on (ADR-0043)', async () => {
+    const s = services();
+    const c = controller(s);
+    const res = { set: jest.fn() };
+    const upload = { buffer: PNG };
+    await routes(c, s.images as never, [
+      ['listBranchImages', [ORG, u], 'list', [ORG, u]],
+      ['setBranchImage', [ORG, 'b', 'stamp', upload, u], 'set', [ORG, 'b', 'stamp', upload, u]],
+      ['removeBranchImage', [ORG, 'b', 'stamp', u], 'remove', [ORG, 'b', 'stamp', u]],
+    ]);
+    await routes(c, s.remarks as never, [
+      ['listRemarks', [ORG, 'e', { sectionId: 's' }, u], 'list', [ORG, 'e', 's', u]],
+      ['saveRemarks', [ORG, 'e', {}, u], 'save', [ORG, 'e', {}, u]],
+    ]);
+    s.images.open.mockResolvedValue({
+      file: { mimeType: 'image/png', sizeBytes: 1 },
+      stream: Buffer.from('x'),
+    } as never);
+    expect(await c.getBranchImage(ORG, 'b', 'signature', u, res as never)).toBeInstanceOf(
+      StreamableFile,
+    );
+    s.previews.preview.mockResolvedValue(Buffer.from('%PDF'));
+    expect(await c.previewReportCard(ORG, {}, u, res as never)).toBeInstanceOf(StreamableFile);
+    const card = { pdf: Buffer.from('%PDF'), fileName: 'c.pdf', count: 1 };
+    s.cards.oneConsolidated.mockResolvedValue(card);
+    s.cards.bulkConsolidated.mockResolvedValue(card);
+    const period = { from: '2026-06-01' };
+    expect(await c.consolidatedCard(ORG, 'e', 'ravi', period, u, res as never)).toBeInstanceOf(
+      StreamableFile,
+    );
+    expect(s.cards.oneConsolidated).toHaveBeenCalledWith(ORG, 'e', 'ravi', period, u);
+    expect(await c.bulkConsolidatedCards(ORG, 'e', period, u, res as never)).toBeInstanceOf(
+      StreamableFile,
+    );
   });
 
   it('sends report cards as PDF downloads and the logo as an image', async () => {

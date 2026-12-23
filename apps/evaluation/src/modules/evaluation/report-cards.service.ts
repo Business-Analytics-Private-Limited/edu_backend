@@ -1,7 +1,10 @@
 /**
- * REPORT CARDS (ADR-0037): the organization's report card settings (title, header line,
- * signatures, footer, logo) and the cards themselves as PDF: one student, or in bulk for a
- * section, a branch, or every section the user may see.
+ * REPORT CARDS (ADR-0037, ADR-0043): the organization's report card settings (title, header line,
+ * signatures, footer, logo, brand color, watermark) and the cards themselves as PDF: one student,
+ * or in bulk for a section, a branch, or every section the user may see. A card is about one exam
+ * (with its internal exams added), or consolidated: several exams with weights (consolidated.ts).
+ * It also carries the class teacher's remark, the attendance per month from the start of the year
+ * to the end of the exam, and the branch's signature and stamp.
  *
  * Who may do what:
  *   - settings: read by anyone who may see exams; changed with "evaluation.settings.update"
@@ -12,6 +15,7 @@
  *
  * Cards show what the results screen shows (computeResults), so ranks and grades always agree.
  */
+import { AttendanceClient } from '@app/common/clients/attendance.client';
 import { StudentsClient } from '@app/common/clients/students.client';
 import { AcademicClient } from '@app/common/clients/academic.client';
 import { TenantClient } from '@app/common/clients/tenant.client';
@@ -20,11 +24,20 @@ import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, canSomewhere } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
-import { FilesClient, type Upload } from '@app/common/clients/files.client';
-import { ReportCardSettingsDto, ReportCardsQuery } from './dto/evaluation.dto';
+import { assertPngOrJpg, FilesClient, type Upload } from '@app/common/clients/files.client';
+import { BranchImagesService } from './branch-images.service';
+import { consolidatedResults } from './consolidated';
+import {
+  ConsolidatedCardsQuery,
+  PeriodQuery,
+  ReportCardSettingsDto,
+  ReportCardsQuery,
+} from './dto/evaluation.dto';
 import { examContext } from './exams.service';
-import { computeResults, type ExamContext } from './marks.service';
+import { computeResults, isFailed, type Cell, type ExamContext } from './marks.service';
+import { attendanceOf } from './monthly-attendance';
 import { reportCardsPdf, type ReportCardData } from './report-card-pdf';
+import { assertReport, REPORTS } from './report-types';
 
 const WHOLE_ORGANIZATION = {};
 const DEFAULTS = {
@@ -33,9 +46,9 @@ const DEFAULTS = {
   footerNote: null as string | null,
   signatureLabels: ['Class teacher', 'Principal', 'Parent'],
   logoFileId: null as string | null,
+  primaryColor: null as string | null,
+  watermark: true,
 };
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
-const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 @Injectable()
@@ -47,17 +60,20 @@ export class ReportCardsService {
     private readonly tenant: TenantClient,
     private readonly academic: AcademicClient,
     private readonly students: StudentsClient,
+    private readonly attendance: AttendanceClient,
+    private readonly images: BranchImagesService,
   ) {}
 
   // --- settings ------------------------------------------------------------------------------------
 
-  getSettings(organizationId: string, actor: CurrentUser) {
+  /** The settings, and which reports this type of organization uses (report-types.ts). */
+  async getSettings(organizationId: string, actor: CurrentUser) {
     if (!canSomewhere(actor, 'evaluation.exam.view')) throw new NotFoundException('Not found');
-    return this.prisma.forOrganization(organizationId, async (db) => {
-      const s = await this.settingsOf(db, organizationId);
-      const { logoFileId, ...rest } = s;
-      return { ...rest, hasLogo: logoFileId !== null };
-    });
+    const organization = await this.tenant.organization(organizationId);
+    const settings = await this.prisma.forOrganization(organizationId, (db) =>
+      this.getSettingsIn(db, organizationId),
+    );
+    return { ...settings, reports: REPORTS[organization.type] };
   }
 
   updateSettings(organizationId: string, dto: ReportCardSettingsDto, actor: CurrentUser) {
@@ -68,6 +84,9 @@ export class ReportCardsService {
         headerLine: dto.headerLine === undefined ? undefined : dto.headerLine.trim() || null,
         footerNote: dto.footerNote === undefined ? undefined : dto.footerNote.trim() || null,
         signatureLabels: dto.signatureLabels?.map((l) => l.trim()),
+        primaryColor:
+          dto.primaryColor === undefined ? undefined : dto.primaryColor.toLowerCase() || null,
+        watermark: dto.watermark,
       };
       await db.reportCardSettings.upsert({
         where: { organizationId },
@@ -87,10 +106,7 @@ export class ReportCardsService {
   /** Sets the logo: a PNG or JPG, at most 5 MB. The old logo's file is removed. */
   async setLogo(organizationId: string, upload: Upload | undefined, actor: CurrentUser) {
     assertCan(actor, 'evaluation.settings.update', WHOLE_ORGANIZATION);
-    const head = upload?.buffer?.subarray(0, 4);
-    if (upload && head && !head.subarray(0, 4).equals(PNG) && !head.subarray(0, 3).equals(JPEG)) {
-      throw new BadRequestException('The logo must be a PNG or JPG image');
-    }
+    assertPngOrJpg(upload, 'The logo');
     const file = await this.files.save(organizationId, upload, actor);
     let oldFileId: string | null = null;
     try {
@@ -148,19 +164,96 @@ export class ReportCardsService {
 
   // --- cards ---------------------------------------------------------------------------------------
 
-  /** One student's card (staff). */
+  /** One student's card of an exam (staff). */
   one(organizationId: string, examId: string, studentId: string, actor: CurrentUser) {
-    return this.prisma.forOrganization(organizationId, async (db) => {
-      const ctx = await examContext(db, this.tenant, this.academic, organizationId, examId, actor);
-      const cards = await this.cardsOf(db, organizationId, ctx, (p) => p.studentId === studentId);
-      if (cards.length === 0) throw new NotFoundException('That student is not in this exam');
-      assertCan(actor, 'evaluation.marks.view', { branchId: cards[0].branchId });
-      return { pdf: await reportCardsPdf([cards[0].data]), fileName: fileName(ctx, cards[0].data) };
-    });
+    return this.oneCard(organizationId, examId, studentId, actor, null);
+  }
+
+  /** One student's consolidated card (staff); a period leaves out the exams outside it. */
+  oneConsolidated(
+    organizationId: string,
+    examId: string,
+    studentId: string,
+    period: PeriodQuery,
+    actor: CurrentUser,
+  ) {
+    return this.oneCard(organizationId, examId, studentId, actor, period);
   }
 
   /** Many cards in one PDF: a section, a branch, or every section the user may see. */
   bulk(organizationId: string, examId: string, query: ReportCardsQuery, actor: CurrentUser) {
+    return this.manyCards(organizationId, examId, query, actor, null);
+  }
+
+  bulkConsolidated(
+    organizationId: string,
+    examId: string,
+    query: ConsolidatedCardsQuery,
+    actor: CurrentUser,
+  ) {
+    return this.manyCards(organizationId, examId, query, actor, query);
+  }
+
+  /**
+   * A card for the portal: the caller has already checked that the login is linked to the
+   * student. Only LOCKED exams (results are final) are shown to parents and students.
+   */
+  forPortal(organizationId: string, examId: string, studentId: string, consolidated = false) {
+    return this.prisma.forOrganization(
+      organizationId,
+      async (db) => {
+        const ctx = await portalContext(db, this.tenant, this.academic, organizationId, examId);
+        const wanted = (p: { studentId: string }) => p.studentId === studentId;
+        const cards = await this.cardsOf(db, organizationId, ctx, wanted, consolidated ? {} : null);
+        if (cards.length === 0) throw new NotFoundException('Exam not found');
+        return {
+          pdf: await reportCardsPdf([cards[0].data]),
+          fileName: fileName(ctx, cards[0].data),
+        };
+      },
+      { timeoutMs: 60_000 },
+    );
+  }
+
+  /** `period` null = the card of one exam; otherwise the consolidated card. */
+  private oneCard(
+    organizationId: string,
+    examId: string,
+    studentId: string,
+    actor: CurrentUser,
+    period: PeriodQuery | null,
+  ) {
+    return this.prisma.forOrganization(
+      organizationId,
+      async (db) => {
+        const ctx = await examContext(
+          db,
+          this.tenant,
+          this.academic,
+          organizationId,
+          examId,
+          actor,
+        );
+        const wanted = (p: { studentId: string }) => p.studentId === studentId;
+        const cards = await this.cardsOf(db, organizationId, ctx, wanted, period);
+        if (cards.length === 0) throw new NotFoundException('That student is not in this exam');
+        assertCan(actor, 'evaluation.marks.view', { branchId: cards[0].branchId });
+        return {
+          pdf: await reportCardsPdf([cards[0].data]),
+          fileName: fileName(ctx, cards[0].data),
+        };
+      },
+      { timeoutMs: 60_000 },
+    );
+  }
+
+  private manyCards(
+    organizationId: string,
+    examId: string,
+    query: ReportCardsQuery,
+    actor: CurrentUser,
+    period: PeriodQuery | null,
+  ) {
     return this.prisma.forOrganization(
       organizationId,
       async (db) => {
@@ -190,9 +283,10 @@ export class ReportCardsService {
             allowed(p.branchId) &&
             (!query.sectionId || p.classId === query.sectionId) &&
             (!query.branchId || p.branchId === query.branchId),
+          period,
         );
         await this.audit.log(db, actor, {
-          action: 'print report cards',
+          action: period ? 'print consolidated report cards' : 'print report cards',
           entity: 'exam',
           entityId: examId,
           branchId: query.branchId ?? ctx.exam.branchId,
@@ -203,25 +297,14 @@ export class ReportCardsService {
           : 'all';
         return {
           pdf: await reportCardsPdf(cards.map((c) => c.data)),
-          fileName: safe(`${ctx.exam.name} ${label} report cards.pdf`),
+          fileName: safe(
+            `${ctx.exam.name} ${label} ${period ? 'consolidated ' : ''}report cards.pdf`,
+          ),
           count: cards.length,
         };
       },
-      { timeoutMs: 120_000 },
+      { timeoutMs: 300_000 },
     );
-  }
-
-  /**
-   * A card for the portal: the caller has already checked that the login is linked to the
-   * student. Only LOCKED exams (results are final) are shown to parents and students.
-   */
-  forPortal(organizationId: string, examId: string, studentId: string) {
-    return this.prisma.forOrganization(organizationId, async (db) => {
-      const ctx = await portalContext(db, this.tenant, this.academic, organizationId, examId);
-      const cards = await this.cardsOf(db, organizationId, ctx, (p) => p.studentId === studentId);
-      if (cards.length === 0) throw new NotFoundException('Exam not found');
-      return { pdf: await reportCardsPdf([cards[0].data]), fileName: fileName(ctx, cards[0].data) };
-    });
   }
 
   /** The portal's list: the student's LOCKED exams, newest first, with the overall result. */
@@ -257,7 +340,7 @@ export class ReportCardsService {
     });
     if (!exam) return null;
     const ctx = await portalContext(db, this.tenant, this.academic, organizationId, examId);
-    const { rows, sectionRank } = await computeResults(db, this.students, ctx);
+    const { subjects, rows, sectionRank } = await computeResults(db, this.students, ctx);
     const r = rows.find((row) => row.studentId === studentId);
     if (!r) return null;
     return {
@@ -267,9 +350,11 @@ export class ReportCardsService {
         examType: ctx.exam.examType.name,
         startsOn: iso(ctx.exam.startsOn),
         endsOn: iso(ctx.exam.endsOn),
+        /** There is a consolidated report card too (ADR-0043). */
+        consolidated: ctx.ownWeight !== null,
       },
       section: sectionLabel(ctx, r.classId),
-      subjects: ctx.subjects
+      subjects: subjects
         .filter((s) => r.subjectIds.includes(s.subjectId))
         .map((s) => {
           const cell = r.cells.get(s.subjectId);
@@ -280,6 +365,7 @@ export class ReportCardsService {
             passMarks: s.passMarks,
             status: cell?.status ?? null,
             marks: cell?.marks ?? null,
+            failed: isFailed(cell, s.passMarks),
             grade: (r.subjectGrades as Record<string, string>)[s.subjectId] ?? null,
           };
         }),
@@ -295,13 +381,18 @@ export class ReportCardsService {
 
   // --- helpers -------------------------------------------------------------------------------------
 
+  /** The cards' data for the wanted students; `period` as in oneCard(). */
   private async cardsOf(
     db: Db,
     organizationId: string,
     ctx: ExamContext,
     wanted: (p: { studentId: string; classId: string; branchId: string }) => boolean,
+    period: PeriodQuery | null,
   ) {
-    const { rows, examRank, sectionRank } = await computeResults(db, this.students, ctx);
+    assertReport(ctx.organization.type, period ? 'consolidated' : 'reportCard');
+    const { subjects, rows, examRank, sectionRank, exams } = period
+      ? await this.consolidated(db, ctx, period)
+      : await this.oneExam(db, ctx);
     const chosen = rows
       .filter(wanted)
       .sort(
@@ -311,18 +402,31 @@ export class ReportCardsService {
           a.fullName.localeCompare(b.fullName),
       );
     if (chosen.length === 0) return [];
-    const [settings, branches, year] = await Promise.all([
-      this.settingsOf(db, organizationId),
+    const [{ settings, logo }, branches, year, images, remarks] = await Promise.all([
+      this.look(db, organizationId),
       this.academic.branches(organizationId),
       this.academic.academicYear(organizationId, ctx.exam.academicYearId),
+      this.images.read(db, organizationId, [...new Set(chosen.map((r) => r.branchId))]),
+      db.examRemark.findMany({
+        where: { examId: ctx.exam.id, studentId: { in: chosen.map((r) => r.studentId) } },
+      }),
     ]);
-    const logo = settings.logoFileId ? await this.readLogo(settings.logoFileId) : null;
     const branchName = new Map(branches.map((b) => [b.id, b.name]));
+    const remarkOf = new Map(remarks.map((r) => [r.studentId, r.remark]));
+    const attendance =
+      year && ctx.organization.enabledModules.includes('attendance')
+        ? await attendanceOf(
+            this.attendance,
+            organizationId,
+            chosen.map((r) => r.studentId),
+            iso(year.startsOn),
+            iso(ctx.exam.endsOn),
+          )
+        : null;
     const gradeKey = ctx.scheme
       ? ctx.scheme.bands.map((b) => `${b.grade} ${b.minPercentage}%+`).join(' · ')
       : null;
     return chosen.map((r) => {
-      const subjects = ctx.subjects.filter((s) => r.subjectIds.includes(s.subjectId));
       const data: ReportCardData = {
         organizationName: ctx.organization.name,
         branchName: branchName.get(r.branchId) ?? '',
@@ -330,7 +434,11 @@ export class ReportCardsService {
         headerLine: settings.headerLine,
         footerNote: settings.footerNote,
         signatureLabels: settings.signatureLabels,
+        primaryColor: settings.primaryColor,
+        watermark: settings.watermark,
         logo,
+        signature: images.get(r.branchId)?.signature ?? null,
+        stamp: images.get(r.branchId)?.stamp ?? null,
         exam: {
           name: ctx.exam.name,
           type: ctx.exam.examType.name,
@@ -343,28 +451,30 @@ export class ReportCardsService {
           rollNo: r.rollNo,
           section: sectionLabel(ctx, r.classId),
         },
-        subjects: subjects.map((s) => {
-          const cell = r.cells.get(s.subjectId);
-          const marks = !cell
-            ? ''
-            : cell.status === 'ABSENT'
-              ? 'AB'
-              : cell.status === 'EXEMPT'
-                ? 'EX'
-                : String(cell.marks);
-          return {
-            name: s.name,
-            maxMarks: s.maxMarks,
-            passMarks: s.passMarks,
-            marks,
-            grade: (r.subjectGrades as Record<string, string>)[s.subjectId] ?? null,
-            // A subject without pass marks can't be failed (ADR-0041).
-            failed:
-              s.passMarks !== null &&
-              (cell?.status === 'ABSENT' ||
-                (cell?.status === 'PRESENT' && (cell.marks ?? 0) < s.passMarks)),
-          };
-        }),
+        exams: exams?.map((e) => ({ name: e.name, weight: e.weight })) ?? null,
+        subjects: subjects
+          .filter((s) => r.subjectIds.includes(s.subjectId))
+          .map((s) => {
+            const cell = r.cells.get(s.subjectId);
+            const split = r.split?.get(s.subjectId);
+            return {
+              name: s.name,
+              maxMarks: s.maxMarks,
+              passMarks: s.passMarks,
+              marks: words(cell),
+              grade: (r.subjectGrades as Record<string, string>)[s.subjectId] ?? null,
+              failed: isFailed(cell, s.passMarks),
+              split: split
+                ? { internal: words(split.internal), external: words(split.external) }
+                : null,
+              inExams: (exams ?? []).map((e) => {
+                const paper = e.subjects.get(s.subjectId);
+                const mark = words(r.byExam?.get(e.id)?.get(s.subjectId));
+                if (!paper) return '-';
+                return /^-?\d/.test(mark) ? `${mark}/${paper.maxMarks}` : mark || '-';
+              }),
+            };
+          }),
         total: r.total,
         maxTotal: r.maxTotal,
         percentage: r.percentage,
@@ -375,9 +485,35 @@ export class ReportCardsService {
         sectionRank: sectionRank.get(r.studentId) ?? null,
         examRank: examRank.get(r.studentId) ?? null,
         gradeKey,
+        attendance: attendance?.get(r.studentId) ?? null,
+        remark: remarkOf.get(r.studentId) ?? null,
       };
       return { branchId: r.branchId, data };
     });
+  }
+
+  /** The results of one exam, in the shape cardsOf() reads. */
+  private async oneExam(db: Db, ctx: ExamContext) {
+    const { split, rows, ...results } = await computeResults(db, this.students, ctx);
+    return {
+      ...results,
+      exams: null,
+      rows: rows.map((r) => ({ ...r, split: split.get(r.studentId), byExam: undefined })),
+    };
+  }
+
+  /** The consolidated results, in the same shape. */
+  private async consolidated(db: Db, ctx: ExamContext, period: PeriodQuery) {
+    const clients = { students: this.students, tenant: this.tenant, academic: this.academic };
+    const { rows, ...results } = await consolidatedResults(db, clients, ctx, period);
+    return { ...results, rows: rows.map((r) => ({ ...r, split: undefined })) };
+  }
+
+  /** How the organization's cards look, with the logo's bytes (also for progress reports). */
+  async look(db: Db, organizationId: string) {
+    const settings = await this.settingsOf(db, organizationId);
+    const logo = settings.logoFileId ? await this.readLogo(settings.logoFileId) : null;
+    return { settings, logo };
   }
 
   private async readLogo(fileId: string): Promise<Buffer | null> {
@@ -398,6 +534,8 @@ export class ReportCardsService {
           footerNote: row.footerNote,
           signatureLabels: row.signatureLabels,
           logoFileId: row.logoFileId,
+          primaryColor: row.primaryColor,
+          watermark: row.watermark,
         }
       : { ...DEFAULTS };
   }
@@ -426,6 +564,15 @@ export async function portalContext(
 
 const sectionLabel = (ctx: ExamContext, classId: string) =>
   ctx.sections.find((s) => s.id === classId)?.label ?? ctx.tree.label(classId);
+/** A mark as printed: "78", "AB", "EX", or "" while it is missing. */
+const words = (cell: Cell | undefined) =>
+  !cell
+    ? ''
+    : cell.status === 'ABSENT'
+      ? 'AB'
+      : cell.status === 'EXEMPT'
+        ? 'EX'
+        : String(cell.marks);
 const safe = (name: string) => name.replace(/[^\w.\- ()]/g, '_').slice(0, 150);
 const fileName = (ctx: ExamContext, card: ReportCardData) =>
   safe(`${ctx.exam.name} ${card.student.admissionNo} report card.pdf`);

@@ -164,6 +164,18 @@ export class ExamSubjectDto {
   chapterIds?: string[];
 }
 
+/** Another exam on a consolidated report card. */
+export class ConsolidatedExamDto {
+  @IsUUID()
+  examId: string;
+
+  /** Its share in %. @example 20 */
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @Max(99.99)
+  weight: number;
+}
+
 export class CreateExamDto {
   @IsUUID()
   examTypeId: string;
@@ -214,6 +226,28 @@ export class CreateExamDto {
   @ValidateNested({ each: true })
   @Type(() => ExamSubjectDto)
   subjects?: ExamSubjectDto[];
+
+  /**
+   * Internal exams of the same year whose marks are added to this exam's (internal + external),
+   * ADR-0043. Not for Intermediate colleges.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  internalExamIds?: string[];
+
+  /**
+   * The other exams of this exam's consolidated report card, each with its weight in %; this exam
+   * takes the rest of 100 (ADR-0043). Schools only.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @ValidateNested({ each: true })
+  @Type(() => ConsolidatedExamDto)
+  consolidatedExams?: ConsolidatedExamDto[];
 }
 
 /** Changes to an exam. `subjects` (when given) replaces the list: see ExamsService.update. */
@@ -252,6 +286,28 @@ export class UpdateExamDto {
   @ValidateNested({ each: true })
   @Type(() => ExamSubjectDto)
   subjects?: ExamSubjectDto[];
+
+  /**
+   * Internal exams of the same year whose marks are added to this exam's (internal + external),
+   * ADR-0043. Not for Intermediate colleges.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  internalExamIds?: string[];
+
+  /**
+   * The other exams of this exam's consolidated report card, each with its weight in %; this exam
+   * takes the rest of 100 (ADR-0043). Schools only.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @ValidateNested({ each: true })
+  @Type(() => ConsolidatedExamDto)
+  consolidatedExams?: ConsolidatedExamDto[];
 }
 
 export class ExamsQuery {
@@ -446,6 +502,52 @@ export class ReportCardSettingsDto {
   @IsString({ each: true })
   @Length(1, 30, { each: true })
   signatureLabels?: string[];
+
+  /** The brand color of headings, tables and lines; empty = plain grey. @example #1d4ed8 */
+  @IsOptional()
+  @Matches(/^(#[0-9a-fA-F]{6})?$/, { message: 'primaryColor must look like #1d4ed8' })
+  primaryColor?: string;
+
+  /** Print the logo, very light, in the middle of every page. */
+  @IsOptional()
+  @IsBoolean()
+  watermark?: boolean;
+}
+
+/** The settings as typed (not saved yet), to see how a card would look (ADR-0043). */
+export class ReportCardPreviewDto extends ReportCardSettingsDto {
+  /** Which card; one this type of organization uses. */
+  @IsOptional()
+  @IsIn(['REPORT_CARD', 'CONSOLIDATED', 'PROGRESS'])
+  card?: 'REPORT_CARD' | 'CONSOLIDATED' | 'PROGRESS';
+
+  /** With this branch's name, signature and stamp. */
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+}
+
+/** The class teacher's remark on one student; empty removes it. */
+export class RemarkEntryDto {
+  @IsUUID()
+  studentId: string;
+
+  /** @example Good progress in Mathematics; needs more practice in Physics. */
+  @IsString()
+  @Length(0, 300)
+  remark: string;
+}
+
+export class SaveRemarksDto {
+  @IsUUID()
+  sectionId: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => RemarkEntryDto)
+  entries: RemarkEntryDto[];
 }
 
 /** Report cards in bulk: one section, or one branch, or (empty) every section the user may see. */
@@ -457,6 +559,29 @@ export class ReportCardsQuery {
   @IsOptional()
   @IsUUID()
   branchId?: string;
+}
+
+/** Consolidated report cards: only the exams that start in the period (ADR-0043). */
+export class PeriodQuery {
+  /** @example 2026-06-01 */
+  @IsOptional()
+  @IsDateString({ strict: true })
+  from?: string;
+
+  /** @example 2027-03-31 */
+  @IsOptional()
+  @IsDateString({ strict: true })
+  to?: string;
+}
+
+export class ConsolidatedCardsQuery extends ReportCardsQuery {
+  @IsOptional()
+  @IsDateString({ strict: true })
+  from?: string;
+
+  @IsOptional()
+  @IsDateString({ strict: true })
+  to?: string;
 }
 
 export class YearOverviewQuery {

@@ -14,6 +14,7 @@
  * subjects with a grade, only when every band of the scheme has a grade point.
  */
 import type { ExamSubjectInfo } from './exams.service';
+import type { Cell } from './marks.service';
 
 export interface Band {
   grade: string;
@@ -28,8 +29,6 @@ export interface Scheme {
   /** Highest band first. */
   bands: Band[];
 }
-
-type Cell = { status: 'PRESENT' | 'ABSENT' | 'EXEMPT'; marks: number | null };
 
 /** The band a percentage falls in (the highest band starting at or below it). */
 export function gradeOf(scheme: Scheme, percentage: number): Band {
@@ -72,7 +71,8 @@ export function gradesOf(
   for (const s of subjects) {
     const cell = cells.get(s.subjectId);
     if (!cell || cell.status === 'EXEMPT') continue;
-    const pct = cell.status === 'ABSENT' ? 0 : ((cell.marks ?? 0) / s.maxMarks) * 100;
+    const pct =
+      cell.status === 'ABSENT' ? 0 : ((cell.marks ?? 0) / (cell.maxMarks ?? s.maxMarks)) * 100;
     const band = gradeOf(scheme, Math.round(pct * 100) / 100);
     subjectGrades[s.subjectId] = band.grade;
     if (withPoints) points.push(band.gradePoint!);

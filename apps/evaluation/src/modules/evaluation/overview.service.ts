@@ -23,7 +23,7 @@ import { can } from '@app/common/scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { YearOverviewQuery } from './dto/evaluation.dto';
 import { examContext, mayView } from './exams.service';
-import { average, computeResults, type ExamContext } from './marks.service';
+import { average, computeResults, isFailed, type ExamContext } from './marks.service';
 
 type Row = Awaited<ReturnType<typeof computeResults>>['rows'][number];
 
@@ -40,7 +40,8 @@ export class OverviewService {
   exam(organizationId: string, examId: string, actor: CurrentUser) {
     return this.prisma.forOrganization(organizationId, async (db) => {
       const ctx = await examContext(db, this.tenant, this.academic, organizationId, examId, actor);
-      const { rows, examRank } = await computeResults(db, this.students, ctx);
+      const results = await computeResults(db, this.students, ctx);
+      const { rows, examRank } = results;
       const visible = visibleRows(ctx, rows, actor);
       const branches = await this.academic.branches(organizationId);
       const branchName = new Map(branches.map((b) => [b.id, b.name]));
@@ -63,7 +64,7 @@ export class OverviewService {
           .sort((a, b) => a.label.localeCompare(b.label));
       };
 
-      const subjects = ctx.subjects.map((s) => {
+      const subjects = results.subjects.map((s) => {
         let sum = 0;
         let counted = 0;
         let passed = 0;
@@ -72,10 +73,10 @@ export class OverviewService {
           const cell = r.cells.get(s.subjectId);
           if (!cell || cell.status === 'EXEMPT') continue;
           const marks = cell.status === 'ABSENT' ? 0 : (cell.marks ?? 0);
-          sum += (marks / s.maxMarks) * 100;
+          sum += (marks / (cell.maxMarks ?? s.maxMarks)) * 100;
           counted++;
           // A subject without pass marks has no pass percentage (ADR-0041).
-          if (cell.status === 'PRESENT' && s.passMarks !== null && marks >= s.passMarks) passed++;
+          if (s.passMarks !== null && !isFailed(cell, s.passMarks)) passed++;
           if (cell.status === 'PRESENT' && (highest === null || marks > highest)) highest = marks;
         }
         return {

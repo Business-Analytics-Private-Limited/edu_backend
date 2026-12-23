@@ -9,6 +9,7 @@
  *   GET /internal/organizations/:id/students/:studentId/exams                      the list
  *   GET /internal/organizations/:id/students/:studentId/exams/:examId              a result
  *   GET /internal/organizations/:id/students/:studentId/exams/:examId/report-card  the PDF
+ *   GET /internal/organizations/:id/students/:studentId/exams/:examId/consolidated-report-card
  */
 import { Controller, Get, Param, ParseUUIDPipe, Res, StreamableFile } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
@@ -63,7 +64,24 @@ export class InternalEvaluationController {
     @Param('examId', ParseUUIDPipe) examId: string,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { pdf, fileName } = await this.reportCards.forPortal(organizationId, examId, studentId);
+    return this.send(res, await this.reportCards.forPortal(organizationId, examId, studentId));
+  }
+
+  /** The consolidated report card of an exam that has one (ADR-0043). */
+  @Get('students/:studentId/exams/:examId/consolidated-report-card')
+  async portalConsolidatedCard(
+    @Param('id', ParseUUIDPipe) organizationId: string,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+    @Param('examId', ParseUUIDPipe) examId: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.send(
+      res,
+      await this.reportCards.forPortal(organizationId, examId, studentId, true),
+    );
+  }
+
+  private send(res: Response, { pdf, fileName }: { pdf: Buffer; fileName: string }) {
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Length': String(pdf.length),
