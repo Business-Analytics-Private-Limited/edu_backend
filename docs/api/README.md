@@ -3,7 +3,7 @@
 Every endpoint of the API in the order people use it, who may call it, and a real sample response. The same list is in
 a playground and two files you can import:
 
-- **Playground**: http://localhost:3000/api/playground while the backend runs. Pick a flow, open a step, see the recorded request and answer, or switch to *Live server* and send it.
+- **Playground**: http://localhost:3000/api/playground while the backend runs. The side menu holds the flows (main headers) with their steps and other endpoints (sub headers). Log in once with the card on top: the bearer token goes with every request. Switch to *Recorded* to read the sample answers without sending anything.
 - [`EduPlatform.postman_collection.json`](EduPlatform.postman_collection.json): **Postman** → Import. Set `baseUrl`, run *Log in*, and the token is used by every request. Folders follow the flows below; each request has its sample response saved as an example.
 - [`openapi.json`](openapi.json): **Swagger / OpenAPI 3**. Open it in https://editor.swagger.io, import it into Postman or Insomnia, or generate a client. The running gateway serves the same document (without the examples) at http://localhost:3000/api/docs.
 

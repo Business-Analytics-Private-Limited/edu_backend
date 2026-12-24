@@ -459,7 +459,7 @@ md.push(
 md.push('a playground and two files you can import:');
 md.push('');
 md.push(
-  '- **Playground**: http://localhost:3000/api/playground while the backend runs. Pick a flow, open a step, see the recorded request and answer, or switch to *Live server* and send it.',
+  '- **Playground**: http://localhost:3000/api/playground while the backend runs. The side menu holds the flows (main headers) with their steps and other endpoints (sub headers). Log in once with the card on top: the bearer token goes with every request. Switch to *Recorded* to read the sample answers without sending anything.',
 );
 md.push(
   '- [`EduPlatform.postman_collection.json`](EduPlatform.postman_collection.json): **Postman** → Import. Set `baseUrl`, run *Log in*, and the token is used by every request. Folders follow the flows below; each request has its sample response saved as an example.',

@@ -1,27 +1,31 @@
 /**
- * The API playground (playground.html): flows on the left, their steps, and a desk to edit and
- * send one request. Its data is playground-data.json, made by scripts/api-collection.mjs.
+ * The API playground (playground.html): a side menu with the flows and their endpoints, and a desk
+ * to edit and send one request. Its data is playground-data.json, made by scripts/api-collection.mjs.
  *
  * Two modes:
- *   Recorded answers  shows what the API answered in the sample run; nothing is sent.
- *   Live server       sends the request to the gateway that serves this page (/api/playground).
+ *   Recorded     shows what the API answered in the sample run; nothing is sent.
+ *   Live server  sends the request to the gateway that serves this page (/api/playground).
  * In live mode the ids of the sample run are replaced by the ids your server answered, so the
- * steps of a flow can be sent one after another without copying ids. Tokens stay in memory.
+ * steps of a flow can be sent one after another without copying ids.
+ *
+ * Log in once (the ID card in the menu, or any login step): the bearer token then goes with every
+ * request. Tokens and passwords stay in memory, so closing or reloading the page forgets them.
  */
 {
   const $ = (id) => document.getElementById(id);
   let data;
   let flow;
-  let key;
+  let key; // the endpoint on the desk, or LOGIN
   let live = false;
   let answer = null; // the live answer on screen
   let shown = 0; // which recorded answer is on screen
   let sent = false;
+  const LOGIN = 'login'; // the page to log in on, next to the endpoints
   const edits = {}; // what was typed, per flow and endpoint
   const done = new Set();
-  const tokens = new Map(); // email -> { token, kind }
-  let lastPassword = ''; // of the last login, for "Change your password"
-  let sendAs = '';
+  const logins = new Map(); // email -> { token, kind, name, email, about, mustChange, password }
+  let active = ''; // email of the login whose token is sent
+  let picked = false; // chosen by hand (login page, Use, Send as): then it goes with every step
   const ids = new Map(); // id of the sample run -> id on this server
 
   /** Makes an element; text is always set as text, never as HTML. */
@@ -182,8 +186,9 @@
       for (const [, before, name] of pathOf(k).matchAll(/([^/]+)\/\{(\w+)\}/g))
         if (unknownIds(translate(values[name])).length)
           values[name] = last[kindOf(before)] ?? values[name];
-      if (k.endsWith('/auth/change-password') && lastPassword)
-        body = { currentPassword: lastPassword, newPassword: `${lastPassword}-New1` };
+      const password = logins.get(active)?.password;
+      if (k.endsWith('/auth/change-password') && password)
+        body = { currentPassword: password, newPassword: `${password}-New1` };
       if (body && !request.text)
         body = withoutUnknown(JSON.parse(moveDates(translate(JSON.stringify(body)))));
     }
@@ -210,23 +215,74 @@
 
   const isPublic = () => opOf(key).access.startsWith('Anyone');
   const needsDeviceKey = () => key.includes('/device-api/');
-  /** The login used for this step: the one chosen, else the same person as in the sample. */
-  function tokenFor() {
-    if (isPublic()) return undefined;
-    if (sendAs) return tokens.get(sendAs)?.token;
-    const same = tokens.get(sampleOf(key)?.request.as);
-    if (same && !key.includes('/auth/')) return same.token;
-    // Otherwise the last person who logged in and is of the right kind.
+  const needsToken = () => !isPublic() && !needsDeviceKey() && pathOf(key).startsWith('/api/');
+
+  /** The kind of person an endpoint is for; null when any login will do. */
+  function kindNeeded() {
     const { access } = opOf(key);
-    const people = [...tokens.values()].reverse();
-    const kind = access.includes('super admin')
-      ? 'super_admin'
-      : access.startsWith('Parent')
-        ? 'portal'
-        : access.startsWith('Any logged-in')
-          ? null
-          : 'staff';
-    return people.find((p) => !kind || p.kind === kind)?.token;
+    if (access.includes('super admin')) return 'super_admin';
+    if (access.startsWith('Parent')) return 'portal';
+    return access.startsWith('Any logged-in') ? null : 'staff';
+  }
+
+  /**
+   * The login sent with this step: the active one. Two exceptions, when the other person is logged in
+   * too: a step for another kind of person (a super admin's step while a staff user is active), and,
+   * when nobody was picked by hand, the person of the sample run, so a flow can be sent in one go.
+   */
+  function loginFor() {
+    if (!needsToken()) return undefined;
+    const now = logins.get(active);
+    const same = logins.get(sampleOf(key)?.request.as);
+    if (!picked && same && !key.includes('/auth/')) return same;
+    const kind = kindNeeded();
+    if (!now || !kind || now.kind === kind) return now;
+    return [...logins.values()].reverse().find((p) => p.kind === kind) ?? now;
+  }
+
+  // --- Logging in ----------------------------------------------------------------------------------
+  /** Keeps the token of a login answer; from now on it is sent with every request. */
+  function rememberLogin({ accessToken, user }, password) {
+    logins.delete(user.email); // so the last login comes last
+    logins.set(user.email, {
+      token: accessToken,
+      kind: user.type === 'super_admin' ? user.type : user.kind === 'staff' ? 'staff' : 'portal',
+      name: user.name,
+      email: user.email,
+      about:
+        user.type === 'super_admin'
+          ? 'Platform super admin'
+          : [user.roleNames?.join(', ') || 'Portal login', user.organization?.name]
+              .filter(Boolean)
+              .join(' at '),
+      mustChange: user.mustChangePassword,
+      password,
+    });
+    active = user.email;
+    picked = key === LOGIN;
+    for (const at of Object.keys(edits)) if (at.endsWith('/auth/change-password')) delete edits[at];
+  }
+
+  function forgetLogin(email) {
+    logins.delete(email);
+    if (active === email) active = [...logins.keys()].at(-1) ?? '';
+  }
+
+  /** Calls the API for the login page: { ok, status, body }. */
+  async function call(method, path, body, token) {
+    try {
+      const res = await fetch(path, {
+        method,
+        headers: {
+          ...(body && { 'Content-Type': 'application/json' }),
+          ...(token && { Authorization: `Bearer ${token}` }),
+        },
+        body: body && JSON.stringify(body),
+      });
+      return { ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) };
+    } catch (error) {
+      return { ok: false, status: 0, body: { message: `No answer: ${error.message}` } };
+    }
   }
 
   // --- Sending -----------------------------------------------------------------------------------
@@ -238,8 +294,8 @@
       return draw();
     }
     const init = { method: verbOf(key), headers: {} };
-    const token = tokenFor();
-    if (token) init.headers.Authorization = `Bearer ${token}`;
+    const login = loginFor();
+    if (login) init.headers.Authorization = `Bearer ${login.token}`;
     if (needsDeviceKey()) init.headers['X-Device-Key'] = $('deviceKey').value;
     if (state.form) {
       init.body = new FormData();
@@ -253,10 +309,12 @@
     }
     const asked = key;
     $('send').disabled = true;
+    $('send').textContent = 'Sending…';
+    const startedAt = performance.now();
     try {
       const res = await fetch(urlOf(state), init);
       const type = res.headers.get('content-type') ?? '';
-      answer = { status: res.status };
+      answer = { status: res.status, ms: Math.round(performance.now() - startedAt) };
       if (type.includes('json')) answer.body = await res.json();
       else if (type.startsWith('text/')) answer.body = await res.text();
       else {
@@ -275,18 +333,11 @@
         if (verbOf(asked) === 'POST' && made) last[kindOf(pathOf(asked))] = made;
         rememberRecords(answer.body);
         learnIds(sampleOf(asked)?.response.body, answer.body);
-        if (answer.body?.accessToken) {
-          // Logged in: later steps are sent as this person.
-          const { user } = answer.body;
-          tokens.delete(user.email); // so the last login comes last
-          tokens.set(user.email, {
-            token: answer.body.accessToken,
-            kind:
-              user.type === 'super_admin' ? user.type : user.kind === 'staff' ? 'staff' : 'portal',
-          });
-          lastPassword = JSON.parse(state.body).password;
-          for (const at of Object.keys(edits))
-            if (at.endsWith('/auth/change-password')) delete edits[at];
+        if (answer.body?.accessToken) rememberLogin(answer.body, JSON.parse(state.body).password); // later steps go as this person
+        if (login && asked.endsWith('/auth/logout')) forgetLogin(login.email);
+        if (login && asked.endsWith('/auth/change-password')) {
+          login.mustChange = false;
+          login.password = JSON.parse(state.body).newPassword;
         }
       }
     } catch (error) {
@@ -301,8 +352,8 @@
     const quote = (text) => `'${String(text).replace(/'/g, `'\\''`)}'`;
     const base = live ? location.origin : 'http://localhost:3000';
     const parts = [`curl -X ${verbOf(key)} ${quote(base + urlOf(state))}`];
-    if (!isPublic() && !needsDeviceKey() && pathOf(key).startsWith('/api/'))
-      parts.push(`-H 'Authorization: Bearer <token>'`);
+    if (needsToken())
+      parts.push(`-H 'Authorization: Bearer ${(live && loginFor()?.token) || '<token>'}'`);
     if (needsDeviceKey()) parts.push(`-H 'X-Device-Key: <device key>'`);
     if (state.form)
       for (const [name, value] of Object.entries(state.form))
@@ -318,89 +369,148 @@
     return parts.join(' \\\n  ');
   }
 
-  // --- Drawing ------------------------------------------------------------------------------------
-  function draw() {
-    drawFlows();
-    drawSteps();
-    drawDesk();
-  }
+  // --- The side menu ---------------------------------------------------------------------------------
+  const menuItems = []; // every endpoint of the menu: { f, k, row, button }
 
-  function drawFlows() {
-    $('flows').replaceChildren(
-      ...data.flows.map((f, i) =>
-        el(
-          'button',
-          { ariaCurrent: String(f === flow), on: { click: () => openFlow(f) } },
-          el('span', {}, `${i + 1}`),
-          el('span', {}, f.title),
-        ),
-      ),
-    );
-    $('flowSelect').value = flow.id;
-  }
-
-  function stepButton(k) {
+  function endpointButton(f, k, number = '') {
+    const verb = el('b', { className: verbOf(k) }, verbOf(k));
     return el(
       'button',
-      { className: 'step', ariaCurrent: String(k === key), on: { click: () => openStep(k, true) } },
-      opOf(k).summary,
-      el('small', {}, short(k)),
+      { className: `end ${verbOf(k)}`, title: short(k), on: { click: () => openStep(k, f, true) } },
+      el('span', { className: 'n' }, String(number)),
+      el('span', {}, opOf(k).summary),
+      el('small', {}, verb, pathOf(k).replace('/api/v1', ' ')),
     );
   }
 
-  function drawSteps() {
-    const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
-    if (words.length) {
-      const hits = Object.keys(data.operations).filter((k) =>
-        words.every((w) => `${k} ${opOf(k).summary}`.toLowerCase().includes(w)),
+  /** Main header: the flow. Sub headers: its steps, and the other endpoints of the same area. */
+  function buildMenu() {
+    const rows = (f, keys, numbered) =>
+      keys.map((k, i) => {
+        const button = endpointButton(f, k, numbered ? i + 1 : '');
+        const row = el('li', {}, button);
+        menuItems.push({ f, k, row, button, number: numbered ? String(i + 1) : '' });
+        return row;
+      });
+    for (const f of data.flows) {
+      f.count = el('span', { className: 'count' });
+      f.more = el(
+        'details',
+        { className: 'more' },
+        el('summary', { className: 'sub' }, `More endpoints (${f.also.length})`),
+        el('ul', {}, ...rows(f, f.also, false)),
       );
-      $('steps').replaceChildren(
-        el('h2', {}, hits.length === 1 ? '1 endpoint' : `${hits.length} endpoints`),
+      f.group = el(
+        'details',
+        { className: 'flow', data: { flow: f.id } },
+        el('summary', {}, el('span', {}, f.title), f.count),
         el(
-          'p',
-          { className: 'soft' },
-          hits.length
-            ? 'Clear the search to see the flows.'
-            : 'Try a shorter word, such as “exam”.',
+          'div',
+          { className: 'in' },
+          el('p', { className: 'sub' }, 'Steps in order'),
+          el('ol', {}, ...rows(f, f.steps, true)),
+          f.more,
         ),
-        ...hits.map(stepButton),
       );
-      return;
     }
-    $('steps').replaceChildren(
-      el('h2', {}, flow.title),
-      el('p', { className: 'soft' }, flow.who),
-      el('p', {}, flow.about),
+    drawTree();
+  }
+
+  /** The flows, or what the search finds, under the flow it belongs to. */
+  function drawTree() {
+    const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return $('tree').replaceChildren(...data.flows.map((f) => f.group));
+    const seen = new Set();
+    const groups = data.flows.map((f) => {
+      const hits = [...f.steps, ...f.also].filter(
+        (k) =>
+          !seen.has(k) && words.every((w) => `${k} ${opOf(k).summary}`.toLowerCase().includes(w)),
+      );
+      hits.forEach((k) => seen.add(k));
+      return hits.length
+        ? [el('p', { className: 'sub' }, f.title), ...hits.map((k) => endpointButton(f, k))]
+        : [];
+    });
+    $('tree').replaceChildren(
       el(
-        'ol',
-        { id: 'main' },
-        ...flow.steps.map((k, i) =>
-          el(
-            'li',
-            { className: k === key ? 'now' : done.has(k) ? 'done' : '', data: { n: i + 1 } },
-            stepButton(k),
-          ),
-        ),
+        'p',
+        { className: 'sub', role: 'status' },
+        seen.size
+          ? `${seen.size} ${seen.size === 1 ? 'endpoint' : 'endpoints'} found`
+          : 'Nothing found. Try a shorter word, such as “exam”.',
       ),
-      el('h3', {}, 'More: lists, changes, deletes'),
-      ...flow.also.map(stepButton),
+      ...groups.flat(),
     );
+  }
+
+  /** Marks the open endpoint, the ones already sent, and how far each flow is. */
+  function markMenu() {
+    for (const { f, k, row, button, number } of menuItems) {
+      button.ariaCurrent = String(k === key && f === flow);
+      row.className = done.has(k) ? 'done' : '';
+      button.firstChild.textContent = done.has(k) ? '✓' : number;
+    }
+    for (const f of data.flows) {
+      const sentSteps = f.steps.filter((k) => done.has(k)).length;
+      f.count.textContent = sentSteps
+        ? `${sentSteps} of ${f.steps.length} done`
+        : `${f.steps.length} steps`;
+    }
+  }
+
+  /** The ID card on top of the menu: whose token is sent. */
+  function drawPass() {
+    const login = logins.get(active);
+    const initials = (login?.name ?? '?')
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((word) => word[0])
+      .join('');
+    $('pass').replaceChildren(
+      el('span', { className: 'face', ariaHidden: 'true' }, initials),
+      el(
+        'span',
+        {},
+        el('b', {}, login ? login.name : 'Log in'),
+        el('small', {}, login ? login.about : 'Get a token once, use it for every request'),
+      ),
+    );
+    if (login) $('pass').title = 'Switch, log out or copy the token';
+    else $('pass').removeAttribute('title');
+  }
+
+  // --- The desk ----------------------------------------------------------------------------------------
+  function draw() {
+    const focused = document.activeElement?.id; // drawing again must not lose the keyboard's place
+    markMenu();
+    drawPass();
+    if (key === LOGIN) drawLogin();
+    else drawDesk();
+    if (focused && document.activeElement?.id !== focused)
+      $(focused)?.focus({ preventScroll: true });
   }
 
   function drawDesk() {
     const op = opOf(key);
+    const step = flow.steps.indexOf(key);
     $('desk').replaceChildren(
       ...[
-        el('h2', {}, op.summary),
-        el(
-          'div',
-          { className: 'line' },
-          el('span', { className: `verb ${verbOf(key)}` }, verbOf(key)),
-          el('span', { className: 'path' }, pathOf(key)),
-        ),
         el(
           'p',
-          { className: 'facts soft' },
+          { className: 'where' },
+          step < 0 ? flow.title : `${flow.title}: step ${step + 1} of ${flow.steps.length}`,
+        ),
+        el('h1', { id: 'title', tabIndex: -1 }, op.summary),
+        el(
+          'div',
+          { className: `line ${verbOf(key)}` },
+          el('span', { className: 'verb' }, verbOf(key)),
+          el('span', { className: 'path' }, pathOf(key)),
+        ),
+        step === 0 ? el('p', { className: 'about' }, `${flow.who}. ${flow.about}`) : null,
+        el(
+          'p',
+          { className: 'soft' },
           `Who may call: ${op.access || 'the device, by its serial number'}. Answered by the ${op.service} service.${op.note ? ` ${op.note}` : ''}`,
         ),
         el('div', { className: 'pair' }, requestPart(), answerPart()),
@@ -410,35 +520,367 @@
     );
   }
 
+  /** A button that copies text and says so. */
+  function copyButton(label, text) {
+    const button = el(
+      'button',
+      {
+        on: {
+          click: async () => {
+            try {
+              await navigator.clipboard.writeText(text());
+              button.textContent = 'Copied';
+            } catch {
+              button.textContent = 'Could not copy';
+            }
+            setTimeout(() => (button.textContent = label), 1500);
+          },
+        },
+      },
+      label,
+    );
+    return button;
+  }
+
+  /** JSON with its names, texts and numbers in color. Very long answers stay plain. */
+  function jsonView(value) {
+    const text = pretty(value);
+    const pre = el('pre', { tabIndex: 0 });
+    if (typeof value === 'string' || text.length > 100_000) {
+      pre.textContent = text;
+      return pre;
+    }
+    let from = 0;
+    for (const m of text.matchAll(
+      /("(?:\\.|[^"\\])*")(\s*:)?|\b(?:true|false|null)\b|-?\b\d[\d.eE+-]*/g,
+    )) {
+      const kind = m[2] ? 'k' : m[1] ? 's' : 'v';
+      pre.append(text.slice(from, m.index), el('span', { className: kind }, m[1] ?? m[0]));
+      from = m.index + (m[1] ?? m[0]).length;
+    }
+    pre.append(text.slice(from));
+    return pre;
+  }
+
+  // --- The login page ------------------------------------------------------------------------------------
+  const LOGIN_WAYS = {
+    user: { label: 'Staff, parent or student', path: '/api/v1/auth/login' },
+    admin: { label: 'Super admin', path: '/api/v1/auth/super-admin/login' },
+    paste: { label: 'Paste a token', path: '/api/v1/auth/me' },
+  };
+  let way = 'user';
+  let loginNote = null; // what the last try answered: { bad, text }
+  let askCode = false; // a super admin with two-step login
+  const typed = {}; // email, password, …, kept while the page is drawn again
+
+  function loginField(name, label, props = {}) {
+    return el(
+      'label',
+      { className: 'field' },
+      label,
+      el('input', {
+        id: `login-${name}`,
+        value: typed[name] ?? '',
+        ...props,
+        on: {
+          input: (e) => (typed[name] = e.target.value),
+          keydown: (e) => {
+            if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) $('login').click();
+          },
+        },
+      }),
+    );
+  }
+
+  function drawLogin() {
+    if (!live && way === 'paste') way = 'user';
+    const path = LOGIN_WAYS[way].path;
+    const sample = opOf(`POST ${LOGIN_WAYS.user.path}`).samples[0].request.body;
+    const passwordType = { type: 'password', autocomplete: 'off' };
+    const form = el('section', {}, el('h2', {}, 'Log in as'));
+    form.append(
+      el(
+        'div',
+        { className: 'mode', role: 'group', ariaLabel: 'Who logs in' },
+        ...Object.entries(LOGIN_WAYS)
+          .filter(([id]) => live || id !== 'paste')
+          .map(([id, { label }]) =>
+            el(
+              'button',
+              {
+                id: `way-${id}`,
+                ariaPressed: String(id === way),
+                on: { click: () => ((way = id), (loginNote = null), (askCode = false), draw()) },
+              },
+              label,
+            ),
+          ),
+      ),
+      el(
+        'div',
+        { className: `line ${way === 'paste' ? 'GET' : 'POST'}`, style: 'margin-top:16px' },
+        el('span', { className: 'verb' }, way === 'paste' ? 'GET' : 'POST'),
+        el('span', { className: 'path' }, path),
+      ),
+    );
+    if (!live)
+      form.append(
+        el(
+          'p',
+          { className: 'msg' },
+          'With recorded answers nobody really logs in: you get the sample person and a sample token.',
+        ),
+      );
+    else if (way === 'paste')
+      form.append(
+        loginField('token', 'Bearer token', { ...passwordType, placeholder: 'eyJhbGciOi…' }),
+      );
+    else
+      form.append(
+        loginField('email', 'Email', {
+          type: 'email',
+          autocomplete: 'off',
+          placeholder: way === 'admin' ? 'superadmin@eduplatform.local' : sample.email,
+        }),
+        loginField('password', 'Password', passwordType),
+      );
+    if (askCode)
+      form.append(
+        loginField('code', '6-digit code of the authenticator app', { inputMode: 'numeric' }),
+      );
+    form.append(
+      el(
+        'p',
+        { role: 'alert', className: `msg ${loginNote?.bad ? 'err' : 'ok'}` },
+        loginNote?.text ?? '',
+      ),
+      el(
+        'button',
+        { id: 'login', className: 'go', on: { click: logIn } },
+        way === 'paste' ? 'Use this token' : 'Log in',
+      ),
+    );
+    $('desk').replaceChildren(
+      el('h1', { id: 'title', tabIndex: -1 }, 'Log in once, then call any endpoint'),
+      el(
+        'p',
+        {},
+        'The login answers with a JWT access token. The playground keeps it and sends it as the bearer token with every request, until you log out or close the page.',
+      ),
+      el('div', { className: 'pair' }, form, peoplePart()),
+    );
+  }
+
+  /** The logins kept so far, and the token in use. */
+  function peoplePart() {
+    const part = el('section', {}, el('h2', {}, 'Logged in here'));
+    const login = logins.get(active);
+    if (!login) {
+      part.append(
+        el(
+          'p',
+          { className: 'msg empty' },
+          'Nobody yet. You can log in as several people and switch between them, for example an admin and a parent.',
+        ),
+      );
+      return part;
+    }
+    part.append(
+      el(
+        'ul',
+        { className: 'people' },
+        ...[...logins.values()].map((p) =>
+          el(
+            'li',
+            {},
+            el(
+              'p',
+              {},
+              el('strong', {}, p.name),
+              el('br'),
+              el('span', { className: 'soft' }, p.about),
+            ),
+            p === login
+              ? el('span', { className: 'ok' }, 'In use')
+              : el(
+                  'button',
+                  {
+                    ariaLabel: `Use the token of ${p.name}`,
+                    on: { click: () => ((active = p.email), (picked = true), draw()) },
+                  },
+                  'Use',
+                ),
+            el(
+              'button',
+              { ariaLabel: `Log out ${p.name}`, on: { click: () => logOut(p) } },
+              'Log out',
+            ),
+          ),
+        ),
+      ),
+    );
+    if (login.mustChange && live)
+      part.append(
+        el(
+          'p',
+          { className: 'msg err' },
+          `The password of ${login.name} is temporary. Until it is changed, the API refuses everything else.`,
+        ),
+        login.password
+          ? ''
+          : loginField('oldPassword', 'Temporary password', {
+              type: 'password',
+              autocomplete: 'off',
+            }),
+        loginField('newPassword', 'New password (at least 10 characters, a letter and a digit)', {
+          type: 'password',
+          autocomplete: 'new-password',
+        }),
+        el('p', { id: 'changeNote', className: 'msg err', role: 'alert' }),
+        el(
+          'button',
+          { id: 'change', className: 'go', on: { click: () => changePassword(login) } },
+          'Change password',
+        ),
+      );
+    const until = expiryOf(login.token);
+    part.append(
+      el('h2', { style: 'margin-top:20px' }, 'Sent with every request'),
+      el('pre', { className: 'token' }, `Authorization: Bearer ${shortToken(login.token)}`),
+      until ? el('p', { className: 'msg', style: 'margin-top:8px' }, `Valid until ${until}.`) : '',
+      el(
+        'div',
+        { className: 'acts' },
+        live ? copyButton('Copy token', () => login.token) : '',
+        el(
+          'button',
+          { on: { click: () => openStep(lastKey ?? flow.steps[0], flow, true) } },
+          'Go to the endpoints',
+        ),
+      ),
+    );
+    return part;
+  }
+
+  const shortToken = (token) =>
+    token.length > 40 ? `${token.slice(0, 18)}…${token.slice(-6)}` : token;
+
+  /** When the token ends, read from the token itself; '' for a sample token. */
+  function expiryOf(token) {
+    try {
+      const { exp } = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      return new Date(exp * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    } catch {
+      return '';
+    }
+  }
+
+  async function logIn() {
+    const { path } = LOGIN_WAYS[way];
+    if (!live) {
+      rememberLogin(opOf(`POST ${path}`).samples[0].response.body);
+      loginNote = { text: `Logged in as ${logins.get(active).name}, with the sample token.` };
+      return draw();
+    }
+    $('login').disabled = true;
+    const token = (typed.token ?? '').trim().replace(/^Bearer\s+/i, '');
+    const { email, password, code } = typed;
+    const res =
+      way === 'paste'
+        ? await call('GET', path, undefined, token)
+        : await call('POST', path, { email, password, ...(askCode && { code }) });
+    if (res.ok) {
+      rememberLogin(way === 'paste' ? { accessToken: token, user: res.body } : res.body, password);
+      loginNote = { text: `Logged in as ${logins.get(active).name}. The token is in use.` };
+      askCode = false;
+      for (const name of Object.keys(typed)) delete typed[name];
+      forgetUntouched();
+    } else {
+      askCode ||= !!res.body.twoFactorRequired;
+      loginNote = { bad: true, text: [res.body.message].flat().join('. ') };
+      if (way === 'paste' && res.status === 401)
+        loginNote.text = 'The server does not accept this token. Check that all of it was copied.';
+    }
+    draw();
+  }
+
+  async function logOut(login) {
+    if (live) await call('POST', '/api/v1/auth/logout', undefined, login.token);
+    forgetLogin(login.email);
+    loginNote = { text: `${login.name} is logged out.` };
+    draw();
+  }
+
+  async function changePassword(login) {
+    const newPassword = typed.newPassword ?? '';
+    // With a pasted token the old password isn't known here, so the page asks for it.
+    const body = { currentPassword: login.password ?? typed.oldPassword ?? '', newPassword };
+    const res = await call('POST', '/api/v1/auth/change-password', body, login.token);
+    if (!res.ok) {
+      $('changeNote').textContent = [res.body.message].flat().join('. ');
+      return;
+    }
+    login.mustChange = false;
+    login.password = newPassword;
+    delete typed.newPassword;
+    delete typed.oldPassword;
+    loginNote = { text: 'Password changed. Every endpoint is open to this login now.' };
+    draw();
+  }
+
+  // --- The request and its answer -------------------------------------------------------------------------
+  /** Switches between the people logged in, for this and every later request. */
+  function personPicker(login) {
+    const pick = el(
+      'select',
+      {
+        id: 'sendAs',
+        ariaLabel: 'Send as',
+        on: { change: (e) => ((active = e.target.value), (picked = true), draw()) },
+      },
+      ...[...logins.values()].map((p) => el('option', { value: p.email }, `${p.name}, ${p.about}`)),
+    );
+    pick.value = login.email;
+    return pick;
+  }
+
+  /** Which token goes with this request, and a way to change it. */
+  function tokenPart() {
+    const login = loginFor();
+    const kind = kindNeeded();
+    const wrong = login && kind && login.kind !== kind;
+    const who = {
+      super_admin: 'a super admin',
+      staff: 'a staff user',
+      portal: 'a parent or student',
+    };
+    const sampleAs = sampleOf(key)?.request.as;
+    return el(
+      'div',
+      { className: 'with' },
+      el(
+        'p',
+        {},
+        login
+          ? `Sent as ${login.name}`
+          : live
+            ? el('span', { className: 'err' }, 'Log in first: this endpoint needs a token')
+            : `Needs a bearer token. In the sample run: ${sampleAs ?? 'nobody'}`,
+        login ? el('code', {}, `Bearer ${shortToken(login.token)}`) : null,
+        wrong
+          ? el('span', { className: 'err' }, `This endpoint is for ${who[kind]}. Log in as one.`)
+          : null,
+      ),
+      logins.size > 1 ? personPicker(login) : null,
+      el('button', { on: { click: openLogin } }, login ? 'Logins' : 'Log in'),
+    );
+  }
+
   function requestPart() {
     const op = opOf(key);
     const state = current();
-    const part = el('section', {}, el('h3', {}, 'Request'));
-    if (live && !isPublic() && !needsDeviceKey() && pathOf(key).startsWith('/api/')) {
-      const people = [...tokens.keys()];
-      const pick = el(
-        'select',
-        { id: 'sendAs', on: { change: (e) => ((sendAs = e.target.value), draw()) } },
-        el(
-          'option',
-          { value: '' },
-          people.length ? 'Same person as in the sample' : 'Not logged in yet',
-        ),
-        ...people.map((email) => el('option', { value: email }, email)),
-      );
-      pick.value = sendAs;
-      part.append(el('label', { className: 'field' }, 'Send as', pick));
-      if (!people.length)
-        part.append(
-          el(
-            'p',
-            { className: 'msg err' },
-            'Log in first: flow 1 for the super admin, flow 2 for everyone else.',
-          ),
-        );
-    }
-    const as = sampleOf(key)?.request.as;
-    if (!live && as) part.append(el('p', { className: 'msg' }, `Sent in the sample run by ${as}.`));
+    const part = el('section', {}, el('h2', {}, 'Request'));
+    if (needsToken()) part.append(tokenPart());
     if (needsDeviceKey())
       part.append(
         el(
@@ -532,33 +974,16 @@
           'Some ids are still from the sample run. Send the steps (or lists) before this one, or type your own ids.',
         ),
       );
-    const copy = el(
-      'button',
-      {
-        on: {
-          click: async () => {
-            try {
-              await navigator.clipboard.writeText(curl());
-              copy.textContent = 'Copied';
-            } catch {
-              copy.textContent = 'Could not copy';
-            }
-            setTimeout(() => (copy.textContent = 'Copy as cURL'), 1500);
-          },
-        },
-      },
-      'Copy as cURL',
-    );
     part.append(
       el(
         'div',
         { className: 'acts' },
         el(
           'button',
-          { id: 'send', className: 'main', on: { click: send } },
-          live ? `Send ${verbOf(key)} to this server` : 'Show the answer',
+          { id: 'send', className: 'go', title: 'Ctrl + Enter', on: { click: send } },
+          live ? 'Send request' : 'Show the answer',
         ),
-        copy,
+        copyButton('Copy as cURL', curl),
         el('button', { on: { click: () => (delete edits[place()], draw()) } }, 'Reset'),
       ),
     );
@@ -587,7 +1012,7 @@
   }
 
   function answerPart() {
-    const part = el('section', { ariaLive: 'polite' }, el('h3', {}, 'Answer'));
+    const part = el('section', { ariaLive: 'polite' }, el('h2', {}, 'Answer'));
     if (live) {
       if (!answer) {
         part.append(
@@ -598,7 +1023,19 @@
           ),
         );
       } else {
-        part.append(el('p', {}, statusBadge(answer.status)));
+        part.append(
+          el(
+            'div',
+            { className: 'result' },
+            statusBadge(answer.status),
+            answer.ms === undefined ? null : el('span', { className: 'soft' }, `${answer.ms} ms`),
+            answer.file ? null : copyButton('Copy answer', () => pretty(answer.body)),
+          ),
+        );
+        if (answer.status === 401 && loginFor())
+          part.append(
+            el('p', { className: 'msg err' }, 'The token is no longer valid. Log in again.'),
+          );
         if (answer.file)
           part.append(
             el(
@@ -610,11 +1047,13 @@
                 : null,
             ),
           );
-        else part.append(el('pre', {}, pretty(answer.body)));
+        else part.append(jsonView(answer.body));
         return part;
       }
     } else if (!sent) {
-      part.append(el('p', { className: 'msg' }, 'Press “Show the answer”.'));
+      part.append(
+        el('p', { className: 'msg empty' }, 'Press “Show the answer” to see what the API replied.'),
+      );
       return part;
     } else {
       part.append(
@@ -636,7 +1075,7 @@
             el(
               'button',
               { ariaPressed: String(i === shown), on: { click: () => ((shown = i), draw()) } },
-              `${s.response.status} ${s.response.status < 400 ? 'success' : 'refused'}`,
+              `${s.response.status} ${s.response.status < 400 ? 'OK' : 'refused'}`,
             ),
           ),
         ),
@@ -655,7 +1094,7 @@
     part.append(
       body?.binary
         ? el('p', {}, `A file: ${body.contentType}, ${body.bytes} bytes.`)
-        : el('pre', {}, pretty(body)),
+        : jsonView(body),
     );
     return part;
   }
@@ -703,20 +1142,20 @@
       before
         ? el(
             'button',
-            { on: { click: () => openStep(before, true) } },
+            { on: { click: () => openStep(before, flow, true) } },
             `Back: ${opOf(before).summary}`,
           )
         : el('span'),
       after
         ? el(
             'button',
-            { on: { click: () => openStep(after, true) } },
+            { on: { click: () => openStep(after, flow, true) } },
             `Next: ${opOf(after).summary}`,
           )
         : nextFlow
           ? el(
               'button',
-              { on: { click: () => openFlow(nextFlow) } },
+              { on: { click: () => openStep(nextFlow.steps[0], nextFlow, true) } },
               `Next flow: ${nextFlow.title}`,
             )
           : null,
@@ -724,38 +1163,74 @@
   }
 
   // --- Moving around --------------------------------------------------------------------------------
-  function openFlow(f) {
-    $('search').value = '';
-    flow = f;
-    if (location.hash.slice(1) !== f.id) history.replaceState(null, '', `#${f.id}`);
-    openStep(f.steps[0]);
+  const TOKEN_HASH = 'log-in'; // the address of the login page, next to #exams and the other flows
+  let lastKey; // the endpoint to go back to after logging in
+
+  function setHash(id) {
+    if (location.hash.slice(1) !== id) history.replaceState(null, '', `#${id}`);
   }
 
-  function openStep(k, scroll) {
+  /** On a phone the menu is a drawer. */
+  function showMenu(isOpen) {
+    const wasOpen = document.body.classList.contains('menu-open');
+    document.body.classList.toggle('menu-open', isOpen);
+    $('open').ariaExpanded = String(isOpen);
+    if (isOpen) $('pass').focus();
+    else if (wasOpen) $('open').focus();
+  }
+
+  /** After a click in the menu or on Next: to the top of the new page. */
+  function toTop() {
+    showMenu(false);
+    scrollTo(0, 0);
+    $('title').focus({ preventScroll: true });
+  }
+
+  function openLogin() {
+    if (key !== LOGIN) lastKey = key;
+    key = LOGIN;
+    flow ??= data.flows[0];
+    loginNote = null;
+    setHash(TOKEN_HASH);
+    draw();
+    toTop();
+  }
+
+  /** Untouched values are filled in again: earlier steps may have brought new ids. */
+  function forgetUntouched() {
+    for (const at of Object.keys(edits)) if (!edits[at].typed) delete edits[at];
+  }
+
+  function openStep(k, f, byHand) {
     key = k;
-    const holds = (f) => f?.steps.includes(k) || f?.also.includes(k);
-    if (!holds(flow)) flow = data.flows.find(holds);
-    if (location.hash.slice(1) !== flow.id) history.replaceState(null, '', `#${flow.id}`);
+    flow = f;
+    setHash(flow.id);
     answer = null;
     sent = false;
-    // Untouched values are filled in again: earlier steps may have brought new ids.
-    if (live && !edits[place()]?.typed) delete edits[place()];
+    if (live) forgetUntouched();
     shown = Math.max(0, opOf(k).samples.indexOf(sampleOf(k)));
+    flow.group.open = true;
+    if (flow.also.includes(k)) flow.more.open = true;
     draw();
-    // On a phone the desk is under the steps.
-    if (scroll && innerWidth <= 760) $('desk').scrollIntoView();
-    else if (scroll && $('desk').getBoundingClientRect().top < 0) $('desk').scrollIntoView();
+    const { button } = menuItems.find((item) => item.k === k && item.f === f);
+    button.scrollIntoView({ block: 'nearest' });
+    if (byHand) toTop();
   }
 
   function setMode(isLive) {
+    if (live !== isLive) logins.clear(); // a sample token is no use on a server, and the other way round
+    if (!logins.has(active)) active = '';
     live = isLive;
-    for (const at of Object.keys(edits)) delete edits[at]; // live steps may start with other values
+    for (const at of Object.keys(edits)) if (live || !edits[at].typed) delete edits[at]; // live steps may start with other values
     $('liveMode').ariaPressed = String(live);
     $('sampleMode').ariaPressed = String(!live);
     $('modeNote').textContent = live
-      ? `Requests really go to ${location.origin} and change its data. Use a test server. Ids are filled in from earlier answers.`
-      : 'Answers were recorded from a real run on made-up data. Nothing is sent.';
+      ? `Requests change the data of ${location.host}.`
+      : $('liveMode').disabled
+        ? 'Recorded answers of a real run. To send requests, open localhost:3000/api/playground on a running backend.'
+        : 'Recorded answers. Nothing is sent.';
     answer = null;
+    loginNote = null;
     draw();
   }
 
@@ -765,26 +1240,36 @@
       if (!res.ok) throw new Error(`answer ${res.status}`);
       data = await res.json();
     } catch (error) {
-      $('steps').textContent =
+      $('modeNote').textContent =
         `The endpoints could not be loaded (${error.message}). Reload the page.`;
       return;
     }
     Object.assign(edits, saved?.edits);
-    $('flowSelect').append(
-      ...data.flows.map((f, i) => el('option', { value: f.id }, `${i + 1}. ${f.title}`)),
-    );
-    $('flowSelect').addEventListener('change', (e) =>
-      openFlow(data.flows.find((f) => f.id === e.target.value)),
-    );
-    $('search').addEventListener('input', drawSteps);
+    buildMenu();
+    $('search').addEventListener('input', drawTree);
+    $('pass').addEventListener('click', openLogin);
+    $('open').addEventListener('click', () => showMenu(true));
+    $('shade').addEventListener('click', () => showMenu(false));
+    addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') showMenu(false);
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('send')?.click();
+    });
     $('sampleMode').addEventListener('click', () => setMode(false));
     $('liveMode').addEventListener('click', () => setMode(true));
-    const fromHash = () => data.flows.find((f) => f.id === location.hash.slice(1));
-    addEventListener('hashchange', () => fromHash() && fromHash() !== flow && openFlow(fromHash()));
-    flow = data.flows.find((f) => f.id === saved?.flowId);
-    if (saved?.key && data.operations[saved.key]) openStep(saved.key);
-    else openFlow(fromHash() ?? data.flows[0]);
+    const openHash = () => {
+      const id = location.hash.slice(1);
+      const f = data.flows.find((x) => x.id === id);
+      if (id === TOKEN_HASH) openLogin();
+      else if (f && (f !== flow || key === LOGIN)) openStep(f.steps[0], f);
+      return !!f || id === TOKEN_HASH;
+    };
+    addEventListener('hashchange', openHash);
+    const savedFlow = data.flows.find((f) => f.id === saved?.flowId);
+    if (saved?.key === LOGIN) openLogin();
+    else if (savedFlow && data.operations[saved.key]) openStep(saved.key, savedFlow);
+    else if (!openHash()) openStep(data.flows[0].steps[0], data.flows[0]);
 
+    setMode(false);
     // Live mode only where a gateway serves this page.
     const health = await fetch('/api/v1/health')
       .then(
@@ -792,13 +1277,12 @@
         () => null,
       )
       .catch(() => null);
-    if (health?.services) $('liveMode').disabled = false;
-    else
+    if (health?.services) {
+      $('liveMode').disabled = false;
+      setMode(true);
+    } else
       $('liveMode').title =
         'Open http://localhost:3000/api/playground on a running backend to send requests';
-    if (!health?.services)
-      $('modeNote').textContent =
-        'Answers were recorded from a real run on made-up data. To send requests, start the backend and open localhost:3000/api/playground.';
   }
 
   // On claude.ai a new version reloads the page: keep the step and the edits, without passwords.
