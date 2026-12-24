@@ -31,9 +31,10 @@ import { IdentityClient } from '@app/common/clients/identity.client';
 import { AttendanceDevice, Prisma } from '@eduplatform/prisma-attendance';
 import { CreateDeviceDto, DeviceUserDto, PunchesQuery, UpdateDeviceDto } from './dto/devices.dto';
 import { decryptDeviceSecret, encryptDeviceSecret, hashSecret, newSecret } from './device-keys';
-import { atLocalTime } from './attendance-rules';
+import { atLocalTime, localDay } from './attendance-rules';
 import { AttendanceSettingsService } from './attendance-settings.service';
 import { BiometricAdapterRegistry } from './adapters/biometric-adapter.registry';
+import { assertPublicUrl } from './adapters/device-request';
 import { DeviceLogsService } from './device-logs.service';
 import { PunchesService } from './punches.service';
 import { addDays, parseDay, todayIn } from './working-days';
@@ -88,7 +89,10 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
     this.autoSyncTimer = setInterval(() => void this.runAutoPullEverywhere(), intervalMs);
     this.logger.log(`Automatic PULL biometric sync enabled (every ${intervalMs / 1000}s)`);
     setTimeout(() => void this.punches.archivePastPunchesEverywhere(), 10_000);
-    this.archiveTimer = setInterval(() => void this.punches.archivePastPunchesEverywhere(), 60 * 60_000);
+    this.archiveTimer = setInterval(
+      () => void this.punches.archivePastPunchesEverywhere(),
+      60 * 60_000,
+    );
   }
 
   onModuleDestroy() {
@@ -138,6 +142,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
       if (syncMode === 'PULL' && !dto.pullUrl) {
         throw new BadRequestException('Pull URL is required for PULL biometric devices');
       }
+      if (dto.pullUrl) assertPublicUrl(dto.pullUrl.trim());
       const secret = newSecret();
       const device = await db.attendanceDevice.create({
         data: {
@@ -152,7 +157,9 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
           pullUrl: dto.pullUrl?.trim() || null,
           apiUsername: dto.apiUsername?.trim() || null,
           apiPasswordEnc: dto.apiPassword ? encryptDeviceSecret(dto.apiPassword) : null,
-          adapterConfig: dto.adapterConfig ? (dto.adapterConfig as Prisma.InputJsonValue) : undefined,
+          adapterConfig: dto.adapterConfig
+            ? (dto.adapterConfig as Prisma.InputJsonValue)
+            : undefined,
           autoMapByAdmissionNo: dto.autoMapByAdmissionNo ?? syncMode === 'PULL',
         },
       });
@@ -161,7 +168,13 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
         entity: 'attendance_device',
         entityId: device.id,
         branchId: dto.branchId,
-        details: { name: dto.name, serialNo: dto.serialNo, kind: dto.kind, syncMode, protocol: device.protocol },
+        details: {
+          name: dto.name,
+          serialNo: dto.serialNo,
+          kind: dto.kind,
+          syncMode,
+          protocol: device.protocol,
+        },
       });
       return { ...withoutKey(device), deviceKey: `${device.id}.${secret}` };
     });
@@ -171,6 +184,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.forOrganization(organizationId, async (db) => {
       const device = await this.find(db, organizationId, id, actor, 'attendance.device.update');
       const { apiPassword, adapterConfig, pullUrl, apiUsername, ...rest } = dto;
+      if (pullUrl) assertPublicUrl(pullUrl.trim());
       const after = await db.attendanceDevice.update({
         where: { id },
         data: {
@@ -181,7 +195,11 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
             ? { apiPasswordEnc: apiPassword ? encryptDeviceSecret(apiPassword) : null }
             : {}),
           ...(adapterConfig !== undefined
-            ? { adapterConfig: adapterConfig ? (adapterConfig as Prisma.InputJsonValue) : Prisma.JsonNull }
+            ? {
+                adapterConfig: adapterConfig
+                  ? (adapterConfig as Prisma.InputJsonValue)
+                  : Prisma.JsonNull,
+              }
             : {}),
         },
       });
@@ -367,6 +385,14 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
     const todayDate = parseDay(today)!;
 
     let lastWorkingDay = addDays(todayDate, -1).toISOString().slice(0, 10);
+    // The oldest punch still in the database: past days are there until they are archived.
+    const oldest = await this.prisma.forOrganization(organizationId, (db) =>
+      db.attendancePunch.findFirst({
+        where: { organizationId, branchId },
+        orderBy: { punchedAt: 'asc' },
+        select: { punchedAt: true },
+      }),
+    );
     if (this.settings) {
       await this.prisma.forOrganization(organizationId, async (db) => {
         for (let offset = 1; offset <= 14; offset++) {
@@ -380,7 +406,11 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    const minDate = days.length > 0 ? days[days.length - 1] : lastWorkingDay;
+    const minDate = [
+      lastWorkingDay,
+      ...days.slice(-1),
+      ...(oldest ? [localDay(oldest.punchedAt, tz)] : []),
+    ].sort()[0];
     return { days, minDate, lastWorkingDay, today };
   }
 
@@ -403,19 +433,17 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
         const names = new Map(devices.map((d) => [d.id, d.name]));
         const tz = org?.timeZone ?? 'Asia/Kolkata';
 
-        if (
-          query.date &&
-          this.deviceLogs &&
-          this.deviceLogs.listArchivedDays(organizationId).includes(query.date)
-        ) {
-          return this.deviceLogs.readArchivedDay(
-            organizationId,
-            query.branchId,
-            query.date,
-            names,
-            query.state,
-          );
-        }
+        // A past day can be in both places: punches waiting for a mapping are never archived.
+        const archived =
+          query.date && this.deviceLogs
+            ? this.deviceLogs.readArchivedDay(
+                organizationId,
+                query.branchId,
+                query.date,
+                names,
+                query.state,
+              )
+            : [];
 
         const dayRange = query.date
           ? (() => {
@@ -433,7 +461,10 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
           orderBy: { punchedAt: 'desc' },
           take: 300,
         });
-        return punches.map((p) => ({ ...p, deviceName: names.get(p.deviceId) ?? null }));
+        const stored = punches.map((p) => ({ ...p, deviceName: names.get(p.deviceId) ?? null }));
+        if (!archived.length) return stored;
+        const time = (p: { punchedAt: Date | string }) => new Date(p.punchedAt).getTime();
+        return [...stored, ...archived].sort((a, b) => time(b) - time(a));
       };
       return this.deviceLogs
         ? this.deviceLogs.getCachedPunches(query.branchId, cacheKey, load)

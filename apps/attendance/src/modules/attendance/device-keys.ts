@@ -8,7 +8,8 @@ export const hashSecret = (secret: string) => createHash('sha256').update(secret
 export const newSecret = () => randomBytes(24).toString('base64url');
 
 function encryptionKey(): Buffer {
-  const raw = process.env.SECRETS_KEY ?? process.env.JWT_SECRET ?? 'dev-biometric-secrets-key-32chars';
+  const raw =
+    process.env.SECRETS_KEY ?? process.env.JWT_SECRET ?? 'dev-biometric-secrets-key-32chars';
   return createHash('sha256').update(raw).digest();
 }
 

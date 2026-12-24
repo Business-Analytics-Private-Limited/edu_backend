@@ -10,10 +10,12 @@ One document per module of EduPlatform: what it is for, its screens / endpoints 
 | academic | Academic years, the structure shaped by the organization's type, sections per branch, subjects, calendar | **Built** | [academic.md](academic.md) | Academic service: `apps/academic/src/modules/academic` |
 | students | Admission, profiles, placements and their history, outgoing students, promotion, import, documents | **Built** | [students.md](students.md) | Students service: `apps/students/src/modules/students` |
 | attendance | Daily and period-wise attendance, staff, leave, imports, biometric devices, alerts, reports (ADR-0039) | **Built** | [attendance.md](attendance.md) | Attendance service: `apps/attendance/src/modules/attendance` |
-| evaluation | Exam types, exams for a part of the structure, marks by hand and by CSV, results with ranks; syllabus chapters, grading schemes, report card PDFs, overviews, results in the portal | **Built (parts 1 and 2)** | [evaluation.md](evaluation.md) | Evaluation service: `apps/evaluation/src/modules/evaluation` |
-| portal | Parents and students see their children's / own details and attendance | **Built (part 1)** | [portal.md](portal.md) | Portal service: `apps/portal/src/portal` |
+| evaluation | Exam types, exams for a part of the structure, marks by hand and by CSV, results with ranks; syllabus chapters, grading schemes, overviews; +2 colleges: public exams and progress reports; report cards with internal and consolidated exams, remarks, branding and signatures | **Built** | [evaluation.md](evaluation.md) | Evaluation service: `apps/evaluation/src/modules/evaluation` |
+| portal | Parents and students see their children's / own details, attendance, documents, exam results and report cards, and ask for leave | **Built** | [portal.md](portal.md) | Portal service: `apps/portal/src/portal` |
 | imports | Import students and other data from Excel / CSV | Design | [imports.md](imports.md) | — |
-| files | Storing uploaded files (student documents) | **Built** | [files.md](files.md) | Files service: `apps/files/src/files` |
+| files | Storing uploaded files (student documents, logos, signatures and stamps) | **Built** | [files.md](files.md) | Files service: `apps/files/src/files` |
+
+To see how the modules are used one after another, open the [API guide](../api/README.md): 13 flows from a new organization to the end of the year, also as a playground at http://localhost:3000/api/playground.
 
 `identity.md` was merged into `access.md`.
 

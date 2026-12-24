@@ -697,6 +697,23 @@ describe('Attendance module (ADR-0039)', () => {
     });
   });
 
+  // --- Bandh days ----------------------------------------------------------------------------
+
+  describe('a bandh day', () => {
+    const bandh = (user: string, branch: string, date: string, reason?: string) =>
+      api().post('/api/v1/attendance/bandh').set(as(user)).send({ branchId: branch, date, reason });
+
+    it('is for who sets the working days of that branch, and follows the lock', async () => {
+      await bandh(jaya, ids.KKP, day(20), 'Bandh').expect(403);
+      await bandh(ravi, ids.AMP, day(20), 'Bandh').expect(403);
+      await bandh(other, ids.AMP, day(20), 'Bandh').expect(404);
+      await bandh(ravi, 'not-a-branch', day(20), 'Bandh').expect(400);
+      await bandh(sita, ids.AMP, day(20)).expect(400);
+      const res = await bandh(sita, ids.AMP, day(20), 'Bandh').expect(200);
+      expect(res.body).toEqual({ markedHoliday: 1 });
+    });
+  });
+
   // --- Devices -------------------------------------------------------------------------------
 
   describe('biometric devices', () => {
@@ -723,6 +740,25 @@ describe('Attendance module (ADR-0039)', () => {
         .send({ branchId: ids.OTHER_BRANCH, name: 'Gate', serialNo: 'ZK-KKP-001', kind: 'FACE' })
         .expect(409);
       await api().get('/api/v1/attendance/devices').set(as(other)).expect(200).expect([]);
+    });
+
+    it("a device the server reads can't point inside the server's own network", async () => {
+      const send = (pullUrl: string) =>
+        api().post('/api/v1/attendance/devices').set(as(ravi)).send({
+          branchId: ids.KKP,
+          name: 'Gate 2',
+          serialNo: 'ZK-KKP-002',
+          kind: 'FACE',
+          protocol: 'JSON_REST',
+          pullUrl,
+        });
+      for (const inside of [
+        'http://localhost:3102/x',
+        'http://169.254.169.254/',
+        'http://10.0.0.5/',
+      ]) {
+        await send(inside).expect(400);
+      }
     });
 
     it('punches with a wrong key are refused', async () => {

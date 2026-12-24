@@ -4,6 +4,9 @@
  * ignored days, the merge rule), punches waiting for a mapping, and the device API.
  * "Today" is Thursday 2026-12-03 in India.
  */
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import type { AuditService } from '@app/common/audit/audit.service';
 import type { IdentityClient } from '@app/common/clients/identity.client';
@@ -82,7 +85,19 @@ function setup() {
     world.academic,
     adapters,
   );
-  return { world, db, prisma, audit, students, identity, settings, punches, devices, soap, jsonRest };
+  return {
+    world,
+    db,
+    prisma,
+    audit,
+    students,
+    identity,
+    settings,
+    punches,
+    devices,
+    soap,
+    jsonRest,
+  };
 }
 
 const gate = { branchId: BRANCH, name: 'Gate', serialNo: 'SN-1', kind: 'FINGERPRINT' };
@@ -500,10 +515,28 @@ describe('Biometric Pull Adapters & Auto-Mapping', () => {
     expect(res2.punches[0].deviceUserId).toBe('E99');
   });
 
+  it("refuses a Pull URL inside the server's own network", async () => {
+    const env = await withDevice();
+    const inside = { syncMode: 'PULL', protocol: 'JSON_REST', pullUrl: 'http://10.0.0.5/logs' };
+    await expect(
+      env.devices.create(ORG, { ...gate, serialNo: 'SN-2', ...inside } as never, admin),
+    ).rejects.toThrow('public address');
+    await expect(
+      env.devices.update(ORG, env.device.id, { pullUrl: inside.pullUrl } as never, admin),
+    ).rejects.toThrow('public address');
+    expect(env.db.rows.attendanceDevice).toHaveLength(1);
+  });
+
   it('auto-maps deviceUserId by Student.admissionNo when autoMapByAdmissionNo is enabled', async () => {
     const env = setup();
     env.students.byAdmissionNos.mockResolvedValue([
-      { id: 'ravi', fullName: 'Ravi Kumar', admissionNo: 'A101', branchId: BRANCH, status: 'ACTIVE' },
+      {
+        id: 'ravi',
+        fullName: 'Ravi Kumar',
+        admissionNo: 'A101',
+        branchId: BRANCH,
+        status: 'ACTIVE',
+      },
     ] as never);
     const created = await env.devices.create(
       ORG,
@@ -531,7 +564,13 @@ describe('Biometric Pull Adapters & Auto-Mapping', () => {
   it('automatically polls active PULL devices via runAutoPullEverywhere without manual Sync now', async () => {
     const env = setup();
     env.students.byAdmissionNos.mockResolvedValue([
-      { id: 'ravi', fullName: 'Ravi Kumar', admissionNo: 'A101', branchId: BRANCH, status: 'ACTIVE' },
+      {
+        id: 'ravi',
+        fullName: 'Ravi Kumar',
+        admissionNo: 'A101',
+        branchId: BRANCH,
+        status: 'ACTIVE',
+      },
     ] as never);
     const created = await env.devices.create(
       ORG,
@@ -553,7 +592,9 @@ describe('Biometric Pull Adapters & Auto-Mapping', () => {
     });
     const registryMock = { get: () => ({ protocol: 'SOAP_XML', pullLogs: pullSpy }) };
     const tenantMock = { organizationIds: jest.fn().mockResolvedValue([ORG]) };
-    const autoDevices = new (env.devices.constructor as new (...args: unknown[]) => typeof env.devices)(
+    const autoDevices = new (
+      env.devices.constructor as new (...args: unknown[]) => typeof env.devices
+    )(
       env.prisma,
       env.audit,
       env.students,
@@ -578,9 +619,6 @@ describe('Biometric Pull Adapters & Auto-Mapping', () => {
   });
 
   it('archives past-day raw punches to server files and keeps only recent punches in DB', async () => {
-    const { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } = require('node:fs');
-    const { tmpdir } = require('node:os');
-    const { join } = require('node:path');
     const { db, punches, device } = await withDevice();
     const yesterday = new Date(Date.now() - 2 * 86_400_000);
     const today = new Date();
@@ -624,6 +662,77 @@ describe('Biometric Pull Adapters & Auto-Mapping', () => {
     }
   });
 
+  describe('the archive leaves what attendance still needs', () => {
+    const YESTERDAY = '2026-12-02';
+    let folder: string;
+    beforeEach(() => {
+      folder = mkdtempSync(join(tmpdir(), 'punch-archive-'));
+      process.env.PUNCH_ARCHIVE_DIR = folder;
+    });
+    afterEach(() => {
+      delete process.env.PUNCH_ARCHIVE_DIR;
+      delete process.env.PUNCH_RETENTION_DAYS;
+      rmSync(folder, { recursive: true, force: true });
+    });
+    const ravi7 = { branchId: BRANCH, deviceUserId: '7', person: 'STUDENT', studentId: 'ravi' };
+    const punch = (day: string, time: string, deviceUserId = '7') => ({
+      deviceUserId,
+      punchedAt: at(time, day),
+    });
+    /** The in-memory database doesn't fill the default time of receiving. */
+    const received = (env: ReturnType<typeof setup>) =>
+      env.db.rows.attendancePunch.forEach((p) => (p.receivedAt ??= new Date()));
+
+    it('keeps the arrival time when a punch of yesterday arrives late', async () => {
+      const env = await withDevice();
+      await env.devices.addUser(ORG, ravi7 as never, admin);
+      await env.punches.receive(env.row(), [punch(YESTERDAY, '09:00')]);
+      received(env);
+      // Even when the server is set to keep less than the lock period.
+      process.env.PUNCH_RETENTION_DAYS = '1';
+      expect(await env.punches.archivePastPunchesForOrg(ORG)).toEqual({ archived: 0 });
+      await env.punches.receive(env.row(), [punch(YESTERDAY, '16:30')]);
+      expect(currentDay(env)).toMatchObject({
+        inTime: at('09:00', YESTERDAY),
+        outTime: at('16:30', YESTERDAY),
+      });
+    });
+
+    it('keeps unmapped punches, archives the rest after 30 days, and lists both', async () => {
+      const env = await withDevice();
+      await env.devices.addUser(ORG, ravi7 as never, admin);
+      const old = '2026-11-02';
+      await env.punches.receive(env.row(), [punch(old, '09:00'), punch(old, '09:10', '99')]);
+      await env.punches.receive(env.row(), [punch('2026-11-03', '09:00')]);
+      received(env);
+      expect(await env.punches.archivePastPunchesForOrg(ORG)).toEqual({ archived: 1 });
+      expect(env.db.rows.attendancePunch).toEqual([
+        expect.objectContaining({ deviceUserId: '99', state: 'UNMAPPED' }),
+        expect.objectContaining({ punchedAt: at('09:00', '2026-11-03') }),
+      ]);
+
+      const withLogs = new DevicesService(
+        env.prisma as never,
+        env.audit,
+        env.students,
+        env.identity,
+        env.punches,
+        env.world.academic,
+        new BiometricAdapterRegistry(env.soap, env.jsonRest),
+        undefined,
+        env.world.tenant,
+        new DeviceLogsService(),
+        env.settings,
+      );
+      const list = await withLogs.punchList(ORG, { branchId: BRANCH, date: old } as never, admin);
+      expect(list.map((p) => p.deviceUserId)).toEqual(['99', '7']);
+      expect(await withLogs.archivedPunchDays(ORG, BRANCH, admin)).toMatchObject({
+        days: [old],
+        minDate: old,
+      });
+    });
+  });
+
   it('caches punches and bumps branch version only when updates arrive', async () => {
     const logs = new DeviceLogsService();
     expect(logs.getStatus(BRANCH).version).toBe(0);
@@ -639,11 +748,21 @@ describe('Biometric Pull Adapters & Auto-Mapping', () => {
 
     // Same poll outcome does not bump version again after initial record
     expect(
-      logs.recordPoll('dev-1', BRANCH, { ok: true, message: 'OK', punchCount: 0, polledAt: new Date() }),
+      logs.recordPoll('dev-1', BRANCH, {
+        ok: true,
+        message: 'OK',
+        punchCount: 0,
+        polledAt: new Date(),
+      }),
     ).toBe(true);
     const v1 = logs.getStatus(BRANCH).version;
     expect(
-      logs.recordPoll('dev-1', BRANCH, { ok: true, message: 'OK', punchCount: 0, polledAt: new Date() }),
+      logs.recordPoll('dev-1', BRANCH, {
+        ok: true,
+        message: 'OK',
+        punchCount: 0,
+        polledAt: new Date(),
+      }),
     ).toBe(false);
     expect(logs.getStatus(BRANCH).version).toBe(v1);
 

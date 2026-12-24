@@ -113,3 +113,5 @@ npm run lint && npm run typecheck && npm run test:cov && npm run test:e2e
 ```
 
 Swagger (`/api/docs`) shows the new routes automatically, and the gateway routes them without any change.
+
+Put each new endpoint in the flow where people use it (`scripts/api-flows.mjs`), give it a line in `scripts/api-summaries.txt` and a call in `scripts/api-samples.mjs`, then make the API reference and the playground again: [How these files are made](../api/README.md#how-these-files-are-made). The script stops and names any endpoint that is in no flow.

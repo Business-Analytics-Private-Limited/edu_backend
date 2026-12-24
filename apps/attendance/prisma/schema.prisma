@@ -352,7 +352,7 @@ model AttendanceDevice {
   apiUsername            String?                  @map("api_username")
   apiPasswordEnc         String?                  @map("api_password_enc")
   adapterConfig          Json?                    @map("adapter_config")
-  autoMapByAdmissionNo   Boolean                  @default(true) @map("auto_map_by_admission_no")
+  autoMapByAdmissionNo   Boolean                  @default(false) @map("auto_map_by_admission_no")
   isActive               Boolean                  @default(true) @map("is_active")
   lastSeenAt             DateTime?                @map("last_seen_at") @db.Timestamptz
   createdAt              DateTime                 @default(now()) @map("created_at") @db.Timestamptz

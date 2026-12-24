@@ -78,6 +78,22 @@ export class MarkSectionDto {
   reason?: string;
 }
 
+/** A sudden holiday: students of the branch without a mark that day become HOLIDAY. */
+export class MarkBandhDto {
+  @IsUUID()
+  branchId: string;
+
+  /** @example 2026-12-24 */
+  @IsDateString({ strict: true })
+  date: string;
+
+  /** Shown on the marks. Required for a day older than the lock. */
+  @IsOptional()
+  @IsString()
+  @Length(0, 200)
+  reason?: string;
+}
+
 export class DailySummaryQuery {
   @IsUUID()
   branchId: string;

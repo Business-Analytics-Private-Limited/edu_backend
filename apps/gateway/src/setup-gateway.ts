@@ -8,6 +8,7 @@ import helmet from 'helmet';
 import { joinDocuments } from './docs';
 import { GatewayService } from './gateway.service';
 import { platformHealth } from './health';
+import { playground } from './playground';
 import { RouteTableService } from './route-table.service';
 
 export async function setupGateway(app: INestApplication) {
@@ -36,6 +37,9 @@ export async function setupGateway(app: INestApplication) {
     swaggerOptions: { persistAuthorization: true },
     patchDocumentOnRequest: async () => joinDocuments(await routes.currentDocuments(), publicUrl),
   });
+
+  // Every endpoint in the order of use, to try out: http://localhost:3000/api/playground
+  app.use(playground());
 
   // The whole backend's health: the gateway asks every service (health.ts).
   app.use('/api/v1/health', (req: Request, res: Response, next: NextFunction) => {

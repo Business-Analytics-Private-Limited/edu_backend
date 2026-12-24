@@ -30,7 +30,13 @@ const DOCS: Record<string, unknown> = {
     tags: [{ name: 'Students' }],
     components: { schemas: { StudentDto: {} } },
   },
-  identity: { paths: { '/api/v1/auth/logout': { post: {} } }, tags: [{ name: 'Login' }] },
+  identity: {
+    paths: {
+      '/api/v1/auth/logout': { post: {} },
+      '/api/v1/auth/change-password': { post: {} },
+    },
+    tags: [{ name: 'Login' }],
+  },
 };
 
 function standIn(service: string): Promise<string> {
@@ -113,6 +119,27 @@ describe('gateway', () => {
     await request(http).post('/api/v1/auth/logout').set('authorization', 'Bearer old').expect(200);
   });
 
+  it('asks Identity again after a password change, even within the cache time', async () => {
+    process.env.CALLER_CACHE_SECONDS = '30';
+    const mustChange = async () => {
+      await request(http).get('/api/v1/students/7').set('authorization', 'Bearer temp').expect(200);
+      const { user } = readContext(String(seen.at(-1)!.headers['x-edu-context'])) as {
+        user: { mustChangePassword: boolean };
+      };
+      return user.mustChangePassword;
+    };
+    identityAnswer = { status: 200, body: staff([], { mustChangePassword: true }) };
+    expect(await mustChange()).toBe(true);
+    identityAnswer = { status: 200, body: staff([], { mustChangePassword: false }) };
+    expect(await mustChange()).toBe(true); // still within the cache time
+    await request(http)
+      .post('/api/v1/auth/change-password')
+      .set('authorization', 'Bearer temp')
+      .expect(200);
+    expect(await mustChange()).toBe(false);
+    process.env.CALLER_CACHE_SECONDS = '0';
+  });
+
   it('answers 503 when the login check is not available', async () => {
     identityAnswer = { status: 500, body: { statusCode: 500, message: 'boom' } };
     await request(http).get('/api/v1/students/abc').set('authorization', 'Bearer t').expect(503);
@@ -129,6 +156,17 @@ describe('gateway', () => {
       expect.arrayContaining(['/api/v1/students/{id}', '/api/v1/auth/logout']),
     );
     expect(res.body.tags.map((t: { name: string }) => t.name)).toEqual(['Login', 'Students']);
+  });
+
+  it('serves the API playground and nothing else of its folder', async () => {
+    const page = await request(http).get('/api/playground').expect(200);
+    expect(page.headers['content-type']).toContain('text/html');
+    expect(page.text).toContain('playground.js');
+    await request(http).get('/api/playground.js').expect(200);
+    const data = await request(http).get('/api/playground-data.json').expect(200);
+    expect(data.body.flows.length).toBeGreaterThan(0);
+    await request(http).get('/api/playground/samples.json').expect(404);
+    await request(http).post('/api/playground').expect(404);
   });
 
   it("answers the whole backend's health", async () => {

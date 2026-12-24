@@ -15,9 +15,9 @@ This repository is the **backend API**. The web app and the super admin console 
 | **Roles at places** | Built in | A user has one or more roles, each for the whole organization or one branch. A Branch admin sees and manages only their branch. Nobody can hand out more than they have. |
 | **Multi-tenancy** | Built in | Every query is limited to the user's organization, and PostgreSQL row security blocks mistakes. |
 | **Students** (module) | Organizations with the Students module | Admission at a branch (optionally with section and parent in one go; lateral entry); profile with a timeline; section and branch changes from a date, keeping history; outgoing students (transferred, discontinued, completed) and re-admission; promotion along each year's progression, with undo; automatic or manual admission numbers; import into one chosen section; documents (types, upload, verify / reject, download). |
-| **Attendance** (module) | Organizations with the Attendance module | Settings per organization with branch overrides (daily or period-wise marking, weekly off days, lock days, threshold, alerts); a section's register per day or period, bulk marking, corrections kept as versions; working-day exceptions and shifts; staff check-in / check-out and the staff register; leave for staff, parents and students with approval; CSV import with a check step; biometric devices (JSON API and ZKTeco / eSSL iclock) with device-user mapping; low-attendance alerts; reports in CSV, Excel and PDF; dashboards per role. |
+| **Attendance** (module) | Organizations with the Attendance module | Settings per organization with branch overrides (daily or period-wise marking, weekly off days, lock days, threshold, alerts); a section's register per day or period, bulk marking, corrections kept as versions; working-day exceptions and shifts; staff check-in / check-out and the staff register; leave for staff, parents and students with approval; CSV import with a check step; biometric devices (JSON API, ZKTeco / eSSL iclock, or read by the server over SOAP/XML or JSON) with device-user mapping; bandh days; low-attendance alerts; reports in CSV, Excel and PDF; dashboards per role. |
 | **Evaluation** (module) | Organizations with the Evaluation module | Exam types; exams for a part of the structure with subjects, maximum / pass marks and syllabus chapters; marks by hand or CSV upload; results with ranks; lock / unlock; grading schemes; report cards as PDF; overviews per exam and per year; results in the portal; public exams and progress reports; internal + external and consolidated exams, remarks, brand color, signatures and a live preview of report cards. |
-| **Portal** (module) | Parents and students | Logins given by staff from a student's page; a parent's login covers all their children; they see details and attendance, and nothing of the staff side. |
+| **Portal** (module) | Parents and students | Logins given by staff from a student's page; a parent's login covers all their children; they see details, attendance, documents, and the results and report cards of locked exams, ask for leave, and see nothing of the staff side. |
 | **Academic** (module) | Organizations with the Academic module | Academic years for the whole organization; a structure shaped by the organization's type (School: Class → Section; Intermediate: Junior / Senior / Long Term → Group → Stream → Section; Degree / Engineering: Course → Specialization → Year → Section); sections per branch; subjects (attached to a class, inherited below); calendar with weekly off days and holidays. |
 
 The backend is a **gateway and nine services**, each with its own database (ADR-0040). The API is the same as before the split: the frontend calls only the gateway. Next: organizations spread over several databases (tenant sharding, ADR-0024), then the importer and a pilot. See `docs/06-roadmap.md`. Module by module: [docs/modules/README.md](docs/modules/README.md).
@@ -37,9 +37,10 @@ npm run dev             # starts every service and the gateway, restarts on save
 
 Or, with Docker: `docker compose up --build` (PostgreSQL, migrations and seeds, every service and the gateway).
 
-- API documentation (every service's endpoints, joined): **http://localhost:3000/api/docs**
-- Postman: import [`docs/api/EduPlatform.postman_collection.json`](docs/api/EduPlatform.postman_collection.json) (every endpoint with a real sample answer), or *Import → Link →* `http://localhost:3000/api/docs-json`
-- Every endpoint with who may call it and a sample answer: [docs/api/README.md](docs/api/README.md); Swagger file with examples: [docs/api/openapi.json](docs/api/openapi.json)
+- **API playground**, step by step with editable requests: **http://localhost:3000/api/playground**
+- Swagger (every service's endpoints, joined): **http://localhost:3000/api/docs**
+- Postman: import [`docs/api/EduPlatform.postman_collection.json`](docs/api/EduPlatform.postman_collection.json) (one folder per flow, every endpoint with a real sample answer), or *Import → Link →* `http://localhost:3000/api/docs-json`
+- Every endpoint in order of use, with who may call it and a sample answer: [docs/api/README.md](docs/api/README.md); Swagger file with examples: [docs/api/openapi.json](docs/api/openapi.json)
 - First login: `POST /api/v1/auth/super-admin/login` with `SEED_SUPER_ADMIN_EMAIL` / `SEED_SUPER_ADMIN_PASSWORD` from `.env`.
 - Is everything up? `GET http://localhost:3000/api/v1/health` lists every service.
 
@@ -134,7 +135,7 @@ Each feature folder has the same four kinds of files: `*.controller.ts` (routes)
 |---|---|
 | [KT/](KT/) | The onboarding guide for new developers (HTML and PDF) and the screens of every role (PowerPoint) |
 | [docs/guides/backend-architecture.md](docs/guides/backend-architecture.md) | The gateway and the nine services: how a request flows, how services talk, running, testing, upgrading |
-| [docs/api/README.md](docs/api/README.md) | Every endpoint, who may call it, a real sample answer; Postman collection and OpenAPI file |
+| [docs/api/README.md](docs/api/README.md) | Every endpoint in 13 flows, who may call it, a real sample answer; playground, Postman collection and OpenAPI file |
 | [docs/guides/getting-started.md](docs/guides/getting-started.md) | Setup, first login, troubleshooting |
 | [docs/guides/adding-a-feature.md](docs/guides/adding-a-feature.md) | How to add a new feature, step by step |
 | [docs/01-product-requirements.md](docs/01-product-requirements.md) | Who uses it, what v1/v2/v3 contain |

@@ -37,12 +37,7 @@ import { CurrentUser, OrganizationId } from '@app/common/decorators/current-user
 import { AlertsService } from './alerts.service';
 import { AttendanceImportService } from './attendance-import.service';
 import { DevicesService } from './devices.service';
-import {
-  CreateDeviceDto,
-  DeviceUserDto,
-  PunchesQuery,
-  UpdateDeviceDto,
-} from './dto/devices.dto';
+import { CreateDeviceDto, DeviceUserDto, PunchesQuery, UpdateDeviceDto } from './dto/devices.dto';
 import { ImportAttendanceDto, ImportRunsQuery } from './dto/import.dto';
 import { BranchQuery, OptionalBranchQuery } from './dto/setup.dto';
 

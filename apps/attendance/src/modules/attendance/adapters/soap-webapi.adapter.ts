@@ -10,6 +10,7 @@ import {
   type BiometricPunchPayload,
   type PullDeviceConfig,
 } from './biometric-adapter.interface';
+import { requestDevice } from './device-request';
 
 function escapeXml(value: string): string {
   return value
@@ -78,14 +79,13 @@ export class SoapWebApiAdapter implements BiometricAdapter {
           };
 
     try {
-      const res = await fetch(device.pullUrl, {
+      const res = await requestDevice(device.pullUrl, {
         method: 'POST',
         headers,
         body: xmlBody,
-        signal: AbortSignal.timeout(timeoutMs),
+        timeoutMs,
       });
-      const raw = await res.text();
-      return this.parseSoapResponse(res.status, raw, Date.now() - started, tzOffset, method);
+      return this.parseSoapResponse(res.status, res.text, Date.now() - started, tzOffset, method);
     } catch (error) {
       return {
         ok: false,
@@ -115,9 +115,7 @@ export class SoapWebApiAdapter implements BiometricAdapter {
     // WEBAPIService returns HTTP 200 even when its internal DB is down, with an error string
     // instead of "Logs Count:N" or empty string.
     const ok =
-      httpStatus === 200 &&
-      hasReply &&
-      (apiMessage === '' || /^Logs Count:/i.test(apiMessage));
+      httpStatus === 200 && hasReply && (apiMessage === '' || /^Logs Count:/i.test(apiMessage));
 
     const punches: BiometricPunchPayload[] = [];
     const dataMatch = rawXml.match(dataRe);

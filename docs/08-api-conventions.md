@@ -10,14 +10,14 @@ Every endpoint follows these rules. They are checked by the contract test and th
 
 | What | Where |
 |---|---|
-| OpenAPI per module (source of truth) | `packages/contracts/openapi/<module>.yaml` |
-| Shared components (errors, pagination, security) | `packages/contracts/openapi/common.yaml` |
-| Bundled document | `packages/contracts/dist/openapi.yaml` (generated) |
-| Swagger UI | `http://localhost:3000/api/docs` (development and staging) |
-| Postman collection and environments | `packages/contracts/postman/` (generated; import into Postman) |
+| **API playground:** the 13 flows step by step, with an editable request for every endpoint | `http://localhost:3000/api/playground` on a running backend; `docs/api/playground.html` |
+| Every endpoint in the same order, who may call it, a real sample answer | [`docs/api/README.md`](api/README.md) |
+| Swagger UI, made from the controllers and DTOs (source of truth) | `http://localhost:3000/api/docs` |
+| OpenAPI file with summaries, permissions and examples | [`docs/api/openapi.json`](api/openapi.json) (generated) |
+| Postman collection, one folder per flow | [`docs/api/EduPlatform.postman_collection.json`](api/EduPlatform.postman_collection.json) (generated; import into Postman) |
 | Human-readable module guide | `docs/modules/<module>.md` |
 
-Regenerate after changing an OpenAPI file: `pnpm contracts:build` (bundles, generates types and zod schemas, regenerates the Postman collection).
+After changing an endpoint: put it in a flow in `scripts/api-flows.mjs`, call it in `scripts/api-samples.mjs`, then run both scripts as described in [How these files are made](api/README.md#how-these-files-are-made).
 
 ## 8.2 Paths and naming
 

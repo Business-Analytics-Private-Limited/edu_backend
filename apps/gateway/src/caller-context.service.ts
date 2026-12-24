@@ -8,7 +8,8 @@
  * reason goes in x-edu-auth-error: the service answers 401 with it, unless the endpoint is public.
  *
  * Answers are kept for CALLER_CACHE_SECONDS (default 30): a deactivated user or a suspended
- * organization is blocked within that time. Logging out takes effect at once for that token.
+ * organization is blocked within that time. Logging out and changing
+ * the password take effect at once for that token.
  */
 import { HttpException, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
@@ -38,7 +39,7 @@ export class CallerContextService {
     return { [AUTH_ERROR_HEADER]: answer.error };
   }
 
-  /** Forget a token's answer (after logging out with it). */
+  /** Forget a token's answer (after logging out or changing the password with it). */
   forget(req: IncomingMessage): void {
     const token = bearerToken(req);
     if (token) this.cache.delete(keyOf(token));

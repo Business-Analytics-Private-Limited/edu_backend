@@ -35,11 +35,18 @@ import {
   periodStatusFromPunches,
   statusFromPunches,
 } from './attendance-rules';
-import { AttendanceSettingsService, EffectiveSettings } from './attendance-settings.service';
+import {
+  AttendanceSettingsService,
+  DEFAULTS,
+  EffectiveSettings,
+} from './attendance-settings.service';
 import { DeviceLogsService } from './device-logs.service';
 import { hashSecret } from './device-keys';
 import { currentRecords, saveMark, saveStaffMark } from './records';
 import { addDays, daysBefore, parseDay, todayIn } from './working-days';
+
+/** Days of punches kept in the database when PUNCH_RETENTION_DAYS isn't set. */
+export const DEFAULT_PUNCH_RETENTION_DAYS = 30;
 
 export interface IncomingPunch {
   deviceUserId: string;
@@ -445,9 +452,13 @@ export class PunchesService {
   }
 
   /**
-   * Archives raw punches older than `cutoff` (default: start of today in the org's time zone) to
+   * Archives raw punches older than `cutoff` (default: PUNCH_RETENTION_DAYS back, 30 if not set) to
    * `<archiveRoot>/<organizationId>/<YYYY-MM-DD>.jsonl` on disk, then removes them from
    * `attendance_punches` so the database stays small while `attendance_records` remain intact.
+   *
+   * Two kinds of punches stay in the database, because attendance still needs them:
+   *   - days that aren't locked yet: a late punch works the day out again from ALL its punches;
+   *   - UNMAPPED punches: they become attendance when someone maps the device user.
    */
   async archivePastPunchesForOrg(
     organizationId: string,
@@ -456,17 +467,16 @@ export class PunchesService {
   ): Promise<{ archived: number }> {
     const org = await this.tenant.organization(organizationId);
     const timeZone = org?.timeZone ?? 'Asia/Kolkata';
-    const retentionDays = Math.max(
-      1,
-      Number(process.env.PUNCH_RETENTION_DAYS ?? 1) || 1,
-    );
-    const today = todayIn(timeZone);
-    const cutoffDay = retentionDays > 1 ? isoDayOf(addDays(parseDay(today)!, -(retentionDays - 1))) : today;
-    const before = cutoff ?? atLocalTime(cutoffDay, '00:00:00', timeZone);
+    const retentionDays = Number(process.env.PUNCH_RETENTION_DAYS) || DEFAULT_PUNCH_RETENTION_DAYS;
 
     return this.prisma.forOrganization(organizationId, async (db) => {
+      const places = await db.attendanceSettings.findMany({ where: { organizationId } });
+      const longestLock = Math.max(DEFAULTS.lockDays, ...places.map((p) => p.lockDays ?? 0));
+      const keepDays = Math.max(retentionDays, longestLock);
+      const before =
+        cutoff ?? atLocalTime(daysBefore(todayIn(timeZone), keepDays), '00:00:00', timeZone);
       const oldPunches = await db.attendancePunch.findMany({
-        where: { organizationId, punchedAt: { lt: before } },
+        where: { organizationId, punchedAt: { lt: before }, state: { not: 'UNMAPPED' } },
         orderBy: { punchedAt: 'asc' },
         take: 2000,
       });
@@ -504,7 +514,9 @@ export class PunchesService {
       for (const branchId of new Set(oldPunches.map((p) => p.branchId))) {
         this.deviceLogs?.markUpdated(branchId);
       }
-      this.logger.log(`Archived ${oldPunches.length} past punches for org ${organizationId} to ${orgDir}`);
+      this.logger.log(
+        `Archived ${oldPunches.length} past punches for org ${organizationId} to ${orgDir}`,
+      );
       return { archived: oldPunches.length };
     });
   }
@@ -523,10 +535,6 @@ export class PunchesService {
       this.logger.error(`Punch archive failed: ${(error as Error).message}`);
     }
   }
-}
-
-function isoDayOf(d: Date): string {
-  return d.toISOString().slice(0, 10);
 }
 
 /**
