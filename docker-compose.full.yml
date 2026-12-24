@@ -104,7 +104,15 @@ services:
     environment: { <<: *env, APP: students, PORT_CHECK: 3104 }
   attendance:
     <<: *backend
-    environment: { <<: *env, APP: attendance, PORT_CHECK: 3105, ATTENDANCE_ALERTS: 'off' }
+    environment:
+      <<: *env
+      APP: attendance
+      PORT_CHECK: 3105
+      ATTENDANCE_ALERTS: 'off'
+      PUNCH_ARCHIVE_DIR: /data/storage/punches
+    # Old biometric punches are moved to files here (docs/modules/attendance.md); keep it backed up.
+    volumes:
+      - punches:/data/storage
     # Biometric devices (ZKTeco / eSSL "iclock") call this service directly.
     ports: ['3105:3105']
   evaluation:
@@ -186,3 +194,4 @@ services:
 volumes:
   postgres:
   files:
+  punches:
