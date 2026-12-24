@@ -43,7 +43,7 @@ import {
   RangeQuery,
   SectionReportQuery,
 } from './dto/attendance.dto';
-import { onApprovedLeave, recomputeDays, saveMark } from './records';
+import { currentRecords, onApprovedLeave, recomputeDays, saveMark } from './records';
 import { daysBefore, isoDay, parseDay, todayIn } from './working-days';
 
 export { percentage } from './attendance-rules';
@@ -436,6 +436,74 @@ export class AttendanceService {
         sections: rows.filter((r) => r.students > 0 || r.marked),
       };
     });
+  }
+
+  /**
+   * Marks a day as Bandh / Holiday for a branch: preserves existing Present/biometric marks
+   * and marks all remaining unmarked students as `HOLIDAY` (so their attendance % is unaffected).
+   */
+  markBandhDay(
+    organizationId: string,
+    branchId: string,
+    dateStr: string,
+    reason: string,
+    actor: CurrentUser,
+  ) {
+    return this.prisma.forOrganization(
+      organizationId,
+      async (db) => {
+        const branch = await this.academic.branch(organizationId, branchId);
+        assertCan(actor, 'attendance.record.mark', { branchId: branch.id });
+        const date = this.day(dateStr);
+        const year = await this.academic.yearOn(organizationId, date);
+        if (!year) throw new BadRequestException('No academic year for this date');
+        const sections = await this.academic.sectionsOf(organizationId, branch.id);
+        let markedHoliday = 0;
+        for (const section of sections) {
+          const students = await this.students.placedIn(organizationId, section.id, year.id, date);
+          if (!students.length) continue;
+          const existing = await currentRecords(
+            db,
+            students.map((s) => s.studentId),
+            date,
+            0,
+          );
+          for (const student of students) {
+            if (existing.has(student.studentId)) continue;
+            await saveMark(
+              db,
+              organizationId,
+              actor,
+              {
+                studentId: student.studentId,
+                classId: section.id,
+                academicYearId: year.id,
+                branchId: branch.id,
+                date,
+                period: 0,
+                status: 'HOLIDAY' as AttendanceStatus,
+                remark: reason || 'Bandh / Holiday',
+                source: 'MANUAL',
+                inTime: null,
+                outTime: null,
+              },
+              undefined,
+              reason || 'Bandh / Holiday',
+            );
+            markedHoliday++;
+          }
+        }
+        await this.audit.log(db, actor, {
+          action: 'mark bandh day',
+          entity: 'attendance_working_day',
+          entityId: branch.id,
+          branchId: branch.id,
+          details: { date: dateStr, reason: reason || 'Bandh / Holiday', markedHoliday },
+        });
+        return { markedHoliday };
+      },
+      { timeoutMs: 60_000 },
+    );
   }
 
   // --- Reports ---------------------------------------------------------------------------------

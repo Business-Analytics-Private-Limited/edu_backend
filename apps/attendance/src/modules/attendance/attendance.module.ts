@@ -8,6 +8,10 @@ import { AttendanceController } from './attendance.controller';
 import { AttendanceService } from './attendance.service';
 import { DashboardService } from './dashboard.service';
 import { DeviceApiController } from './device-api.controller';
+import { DeviceLogsService } from './device-logs.service';
+import { BiometricAdapterRegistry } from './adapters/biometric-adapter.registry';
+import { JsonRestAdapter } from './adapters/json-rest.adapter';
+import { SoapWebApiAdapter } from './adapters/soap-webapi.adapter';
 import { DevicesController } from './devices.controller';
 import { DevicesService } from './devices.service';
 import { LeaveService } from './leave.service';
@@ -41,7 +45,11 @@ import { InternalAttendanceController } from './internal-attendance.controller';
     LeaveService,
     AttendanceImportService,
     DevicesService,
+    DeviceLogsService,
     PunchesService,
+    SoapWebApiAdapter,
+    JsonRestAdapter,
+    BiometricAdapterRegistry,
     AlertsService,
     AlertSender,
     ReportsService,

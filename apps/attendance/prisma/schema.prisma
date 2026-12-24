@@ -52,6 +52,16 @@ enum AttendanceStatus {
   LATE
   HALF_DAY
   ON_LEAVE
+  HOLIDAY
+}
+
+enum AttendanceSlotType {
+  CLASS
+  LIBRARY
+  LAB
+  BREAK
+  LUNCH
+  OTHER
 }
 
 /// One student's attendance for one day (period 0 = the whole day) in their section.
@@ -144,10 +154,17 @@ enum AttendanceDeviceKind {
   FACE
 }
 
-/// JSON = our own device API with a secret key; ICLOCK = the ZKTeco / eSSL push protocol (serial number).
+enum AttendanceSyncMode {
+  PUSH
+  PULL
+}
+
+/// JSON = push API with key; ICLOCK = ZKTeco/eSSL ADMS push; SOAP_XML = Pull SOAP/XML API; JSON_REST = Pull REST JSON API.
 enum AttendanceDeviceProtocol {
   JSON
   ICLOCK
+  SOAP_XML
+  JSON_REST
 }
 
 enum PunchState {
@@ -171,9 +188,11 @@ model AttendanceSettings {
   lockDays       Int?                     @map("lock_days")
   /// Students under this percentage are defaulters and get alerts.
   threshold      Int?
-  alertChannels  AttendanceAlertChannel[] @map("alert_channels")
-  mergeRule      AttendanceMergeRule?     @map("merge_rule")
-  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  alertChannels           AttendanceAlertChannel[] @map("alert_channels")
+  mergeRule               AttendanceMergeRule?     @map("merge_rule")
+  duplicateWindowMinutes  Int?                     @map("duplicate_window_minutes")
+  allowBiometricOnHoliday Boolean?                 @map("allow_biometric_on_holiday")
+  createdAt               DateTime                 @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime                 @updatedAt @map("updated_at") @db.Timestamptz
 
   @@index([organizationId])
@@ -187,9 +206,12 @@ model AttendancePeriod {
   branchId       String   @map("branch_id") @db.Uuid
   number         Int
   name           String
-  startsAt       String   @map("starts_at")
-  endsAt         String   @map("ends_at")
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  startsAt       String             @map("starts_at")
+  endsAt         String             @map("ends_at")
+  slotType       AttendanceSlotType @default(CLASS) @map("slot_type")
+  trackBiometric Boolean            @default(true) @map("track_biometric")
+  graceMinutes   Int                @default(10) @map("grace_minutes")
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   @@unique([branchId, number])
@@ -205,6 +227,7 @@ model AttendanceWorkingDay {
   branchId       String   @map("branch_id") @db.Uuid
   date           DateTime @db.Date
   working        Boolean
+  allowBiometric Boolean  @default(false) @map("allow_biometric")
   note           String
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
@@ -321,16 +344,41 @@ model AttendanceDevice {
   name           String
   /// The serial number printed on the device; unique across EduPlatform (ICLOCK devices log in with it).
   serialNo       String                   @unique @map("serial_no")
-  kind           AttendanceDeviceKind
-  protocol       AttendanceDeviceProtocol @default(JSON)
-  keyHash        String                   @map("key_hash")
-  isActive       Boolean                  @default(true) @map("is_active")
-  lastSeenAt     DateTime?                @map("last_seen_at") @db.Timestamptz
-  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime                 @updatedAt @map("updated_at") @db.Timestamptz
+  kind                   AttendanceDeviceKind
+  syncMode               AttendanceSyncMode       @default(PUSH) @map("sync_mode")
+  protocol               AttendanceDeviceProtocol @default(JSON)
+  keyHash                String                   @map("key_hash")
+  pullUrl                String?                  @map("pull_url")
+  apiUsername            String?                  @map("api_username")
+  apiPasswordEnc         String?                  @map("api_password_enc")
+  adapterConfig          Json?                    @map("adapter_config")
+  autoMapByAdmissionNo   Boolean                  @default(true) @map("auto_map_by_admission_no")
+  isActive               Boolean                  @default(true) @map("is_active")
+  lastSeenAt             DateTime?                @map("last_seen_at") @db.Timestamptz
+  createdAt              DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt              DateTime                 @updatedAt @map("updated_at") @db.Timestamptz
 
   @@index([organizationId])
   @@map("attendance_devices")
+}
+
+/// Poll / sync attempt log for PULL biometric devices (health, latency, error visibility, cache age).
+model AttendanceDevicePoll {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  deviceId       String    @map("device_id") @db.Uuid
+  polledAt       DateTime  @default(now()) @map("polled_at") @db.Timestamptz
+  ok             Boolean
+  httpStatus     Int       @default(0) @map("http_status")
+  durationMs     Int       @default(0) @map("duration_ms")
+  message        String?   @db.VarChar(255)
+  punchCount     Int       @default(0) @map("punch_count")
+  lastPunchAt    DateTime? @map("last_punch_at") @db.Timestamptz
+
+  @@index([organizationId])
+  @@index([deviceId, polledAt])
+  @@map("attendance_device_polls")
 }
 
 /// "User 1042 on the devices of this branch is the student / staff member ...".

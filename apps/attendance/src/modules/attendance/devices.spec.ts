@@ -15,8 +15,12 @@ import type { AttendanceDevice } from '@eduplatform/prisma-attendance';
 import { atLocalTime } from './attendance-rules';
 import { AttendanceSettingsService } from './attendance-settings.service';
 import { DeviceApiController } from './device-api.controller';
+import { DeviceLogsService } from './device-logs.service';
 import { DevicesService } from './devices.service';
 import { PunchesService } from './punches.service';
+import { BiometricAdapterRegistry } from './adapters/biometric-adapter.registry';
+import { JsonRestAdapter } from './adapters/json-rest.adapter';
+import { SoapWebApiAdapter } from './adapters/soap-webapi.adapter';
 
 const TODAY = '2026-12-03';
 const IST = 'Asia/Kolkata';
@@ -66,6 +70,9 @@ function setup() {
     world.tenant,
   );
   const punches = new PunchesService(prisma as never, audit, settings, students, world.tenant);
+  const soap = new SoapWebApiAdapter();
+  const jsonRest = new JsonRestAdapter();
+  const adapters = new BiometricAdapterRegistry(soap, jsonRest);
   const devices = new DevicesService(
     prisma as never,
     audit,
@@ -73,8 +80,9 @@ function setup() {
     identity,
     punches,
     world.academic,
+    adapters,
   );
-  return { world, db, audit, students, identity, settings, punches, devices };
+  return { world, db, prisma, audit, students, identity, settings, punches, devices, soap, jsonRest };
 }
 
 const gate = { branchId: BRANCH, name: 'Gate', serialNo: 'SN-1', kind: 'FINGERPRINT' };
@@ -434,5 +442,215 @@ describe('DeviceApiController', () => {
     expect(await c.iclockCommandResult('SN-1')).toBe('OK');
     await expect(c.iclockCommandResult('SN-2')).rejects.toThrow(UnauthorizedException);
     expect(row().lastSeenAt).toEqual(new Date());
+  });
+});
+
+describe('Biometric Pull Adapters & Auto-Mapping', () => {
+  it('parses SOAP GetTransactionsLog XML responses and detects DB-down HTTP 200 errors', () => {
+    const soap = new SoapWebApiAdapter();
+    const okXml = `<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+  <soap:Body>
+    <GetTransactionsLogResponse xmlns="http://tempuri.org/">
+      <GetTransactionsLogResult>Logs Count:2</GetTransactionsLogResult>
+      <strDataList>ADM101\t2026-12-10 08:55:00\r\nADM102\t2026-12-10 09:05:10</strDataList>
+    </GetTransactionsLogResponse>
+  </soap:Body>
+</soap:Envelope>`;
+    const parsed = soap.parseSoapResponse(200, okXml, 42);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.message).toBe('Logs Count:2');
+    expect(parsed.punches).toHaveLength(2);
+    expect(parsed.punches[0].deviceUserId).toBe('ADM101');
+
+    const errXml = `<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+  <soap:Body>
+    <GetTransactionsLogResponse xmlns="http://tempuri.org/">
+      <GetTransactionsLogResult>SQL Server connection failed</GetTransactionsLogResult>
+      <strDataList></strDataList>
+    </GetTransactionsLogResponse>
+  </soap:Body>
+</soap:Envelope>`;
+    const failed = soap.parseSoapResponse(200, errXml, 10);
+    expect(failed.ok).toBe(false);
+    expect(failed.message).toBe('SQL Server connection failed');
+    expect(failed.punches).toHaveLength(0);
+  });
+
+  it('parses JSON/REST responses with standard and custom field mappings', () => {
+    const jsonRest = new JsonRestAdapter();
+    const res1 = jsonRest.parseJsonResponse(200, {
+      logs: [
+        { admNo: 'SMP26001', punchTime: '2026-12-10 08:50:00' },
+        { admNo: 'SMP26002', punchTime: '2026-12-10T09:10:00+05:30' },
+      ],
+    });
+    expect(res1.ok).toBe(true);
+    expect(res1.punches).toHaveLength(2);
+    expect(res1.punches[0].deviceUserId).toBe('SMP26001');
+
+    const res2 = jsonRest.parseJsonResponse(
+      200,
+      { records: [{ emp: 'E99', ts: '2026-12-10 09:00:00' }] },
+      12,
+      { dataPath: 'records', userIdField: 'emp', timestampField: 'ts' },
+    );
+    expect(res2.ok).toBe(true);
+    expect(res2.punches[0].deviceUserId).toBe('E99');
+  });
+
+  it('auto-maps deviceUserId by Student.admissionNo when autoMapByAdmissionNo is enabled', async () => {
+    const env = setup();
+    env.students.byAdmissionNos.mockResolvedValue([
+      { id: 'ravi', fullName: 'Ravi Kumar', admissionNo: 'A101', branchId: BRANCH, status: 'ACTIVE' },
+    ] as never);
+    const created = await env.devices.create(
+      ORG,
+      {
+        ...gate,
+        syncMode: 'PULL',
+        protocol: 'SOAP_XML',
+        pullUrl: 'http://13.204.136.10:81/iclock/WEBAPIService.asmx',
+        autoMapByAdmissionNo: true,
+      } as never,
+      staff(['attendance.device.create']),
+    );
+    const row = env.db.rows.attendanceDevice.find((d) => d.id === created.id)!;
+    const summary = await env.punches.receive(row as never, [
+      { deviceUserId: 'A101', punchedAt: new Date(`${TODAY}T03:30:00Z`) },
+    ]);
+    expect(summary).toMatchObject({ received: 1, duplicates: 0, unmapped: 0 });
+    expect(env.db.rows.attendanceDeviceUser).toHaveLength(1);
+    expect(env.db.rows.attendanceDeviceUser[0]).toMatchObject({
+      deviceUserId: 'A101',
+      studentId: 'ravi',
+    });
+  });
+
+  it('automatically polls active PULL devices via runAutoPullEverywhere without manual Sync now', async () => {
+    const env = setup();
+    env.students.byAdmissionNos.mockResolvedValue([
+      { id: 'ravi', fullName: 'Ravi Kumar', admissionNo: 'A101', branchId: BRANCH, status: 'ACTIVE' },
+    ] as never);
+    const created = await env.devices.create(
+      ORG,
+      {
+        ...gate,
+        syncMode: 'PULL',
+        protocol: 'SOAP_XML',
+        pullUrl: 'http://13.204.136.10:81/iclock/WEBAPIService.asmx',
+        autoMapByAdmissionNo: true,
+      } as never,
+      staff(['attendance.device.create']),
+    );
+    const pullSpy = jest.fn().mockResolvedValue({
+      ok: true,
+      httpStatus: 200,
+      durationMs: 25,
+      message: 'Logs Count:1',
+      punches: [{ deviceUserId: 'A101', punchedAt: new Date(`${TODAY}T03:30:00Z`) }],
+    });
+    const registryMock = { get: () => ({ protocol: 'SOAP_XML', pullLogs: pullSpy }) };
+    const tenantMock = { organizationIds: jest.fn().mockResolvedValue([ORG]) };
+    const autoDevices = new (env.devices.constructor as new (...args: unknown[]) => typeof env.devices)(
+      env.prisma,
+      env.audit,
+      env.students,
+      env.identity,
+      env.punches,
+      env.world.academic,
+      registryMock,
+      undefined,
+      tenantMock,
+    );
+
+    await autoDevices.runAutoPullEverywhere();
+
+    expect(tenantMock.organizationIds).toHaveBeenCalledWith({ module: 'attendance' });
+    expect(pullSpy).toHaveBeenCalledTimes(1);
+    expect(env.db.rows.attendanceDevicePoll).toHaveLength(1);
+    expect(env.db.rows.attendanceDevicePoll[0]).toMatchObject({
+      deviceId: created.id,
+      ok: true,
+      punchCount: 1,
+    });
+  });
+
+  it('archives past-day raw punches to server files and keeps only recent punches in DB', async () => {
+    const { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } = require('node:fs');
+    const { tmpdir } = require('node:os');
+    const { join } = require('node:path');
+    const { db, punches, device } = await withDevice();
+    const yesterday = new Date(Date.now() - 2 * 86_400_000);
+    const today = new Date();
+    (db.rows.attendancePunch ??= []).push(
+      {
+        id: 'old-1',
+        organizationId: ORG,
+        branchId: BRANCH,
+        deviceId: device.id,
+        deviceUserId: 'A101',
+        punchedAt: yesterday,
+        state: 'PROCESSED',
+        note: null,
+        receivedAt: yesterday,
+      } as never,
+      {
+        id: 'new-1',
+        organizationId: ORG,
+        branchId: BRANCH,
+        deviceId: device.id,
+        deviceUserId: 'A101',
+        punchedAt: today,
+        state: 'PROCESSED',
+        note: null,
+        receivedAt: today,
+      } as never,
+    );
+    const tmpArchive = mkdtempSync(join(tmpdir(), 'punch-archive-'));
+    try {
+      const cutoff = new Date(Date.now() - 86_400_000);
+      const res = await punches.archivePastPunchesForOrg(ORG, cutoff, tmpArchive);
+      expect(res.archived).toBe(1);
+      expect(db.rows.attendancePunch.map((p) => p.id)).toEqual(['new-1']);
+      const files = readdirSync(join(tmpArchive, ORG));
+      expect(files.length).toBe(1);
+      expect(existsSync(join(tmpArchive, ORG, files[0]))).toBe(true);
+      const content = readFileSync(join(tmpArchive, ORG, files[0]), 'utf8');
+      expect(content).toContain('"id":"old-1"');
+    } finally {
+      rmSync(tmpArchive, { recursive: true, force: true });
+    }
+  });
+
+  it('caches punches and bumps branch version only when updates arrive', async () => {
+    const logs = new DeviceLogsService();
+    expect(logs.getStatus(BRANCH).version).toBe(0);
+
+    let dbHits = 0;
+    const load = async () => {
+      dbHits++;
+      return [{ id: 'p1' }];
+    };
+    expect(await logs.getCachedPunches(BRANCH, '', load)).toEqual([{ id: 'p1' }]);
+    expect(await logs.getCachedPunches(BRANCH, '', load)).toEqual([{ id: 'p1' }]);
+    expect(dbHits).toBe(1);
+
+    // Same poll outcome does not bump version again after initial record
+    expect(
+      logs.recordPoll('dev-1', BRANCH, { ok: true, message: 'OK', punchCount: 0, polledAt: new Date() }),
+    ).toBe(true);
+    const v1 = logs.getStatus(BRANCH).version;
+    expect(
+      logs.recordPoll('dev-1', BRANCH, { ok: true, message: 'OK', punchCount: 0, polledAt: new Date() }),
+    ).toBe(false);
+    expect(logs.getStatus(BRANCH).version).toBe(v1);
+
+    // New punch invalidates cache and bumps version
+    logs.markUpdated(BRANCH);
+    expect(logs.getStatus(BRANCH).version).toBe(v1 + 1);
+    await logs.getCachedPunches(BRANCH, '', load);
+    expect(dbHits).toBe(2);
   });
 });

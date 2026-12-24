@@ -13,6 +13,8 @@ const ALLOWED: Record<string, string> = {
   'attendance/punches.service.ts :: processWaiting': 'part of mapping a device user, which logs',
   'attendance/punches.service.ts :: processDay':
     'part of receive punches / processWaiting, which log',
+  'attendance/punches.service.ts :: archivePastPunchesForOrg':
+    'background archival of past punches by cron, no user action',
   'attendance/records.ts :: saveMark':
     'part of marking, bulk marking, imports, leave approval and punches, which log',
   'attendance/records.ts :: saveStaffMark':

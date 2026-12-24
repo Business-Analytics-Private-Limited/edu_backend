@@ -117,6 +117,26 @@ export class AttendanceController {
     return this.attendance.dailySummary(organizationId, query, user);
   }
 
+  @Post('attendance/bandh')
+  @RequirePermission('attendance.record.mark')
+  @HttpCode(200)
+  markBandh(
+    @OrganizationId() organizationId: string,
+    @Body() body: { branchId: string; date: string; reason?: string },
+    @CurrentUser() user: CurrentUserType,
+  ) {
+    if (!body?.branchId || !body?.date) {
+      throw new BadRequestException('branchId and date are required');
+    }
+    return this.attendance.markBandhDay(
+      organizationId,
+      body.branchId,
+      body.date,
+      body.reason?.trim() || 'Bandh / Holiday',
+      user,
+    );
+  }
+
   @Get('attendance/section-report')
   @RequirePermission('attendance.report.view')
   sectionReport(
