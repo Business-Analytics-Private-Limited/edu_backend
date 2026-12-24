@@ -15,13 +15,15 @@ import type {
 
 export type Counts = Record<AttendanceStatus, number>;
 
-export const emptyCounts = (): Counts => ({
-  PRESENT: 0,
-  ABSENT: 0,
-  LATE: 0,
-  HALF_DAY: 0,
-  ON_LEAVE: 0,
-});
+export const emptyCounts = (): Counts =>
+  ({
+    PRESENT: 0,
+    ABSENT: 0,
+    LATE: 0,
+    HALF_DAY: 0,
+    ON_LEAVE: 0,
+    HOLIDAY: 0,
+  }) as Counts;
 
 /**
  * Attendance percentage: present and late count fully, a half day half; days on leave don't
@@ -43,8 +45,10 @@ export function percentage(c: Counts): number | null {
  */
 export function dayFromPeriods(statuses: AttendanceStatus[]): AttendanceStatus | null {
   if (statuses.length === 0) return null;
-  const counted = statuses.filter((s) => s !== 'ON_LEAVE');
-  if (counted.length === 0) return 'ON_LEAVE';
+  const counted = statuses.filter((s) => s !== 'ON_LEAVE' && (s as string) !== 'HOLIDAY');
+  if (counted.length === 0) {
+    return statuses.includes('ON_LEAVE') ? 'ON_LEAVE' : ('HOLIDAY' as AttendanceStatus);
+  }
   const attended = counted.reduce(
     (sum, s) => sum + (s === 'PRESENT' || s === 'LATE' ? 1 : s === 'HALF_DAY' ? 0.5 : 0),
     0,
@@ -105,13 +109,66 @@ export interface PunchResult {
  *     time worked is under the minimum).
  * Without a shift, any punch means PRESENT.
  */
+/** Filters out punches closer than `duplicateWindowMinutes` to the previous kept punch. */
+export function deduplicatePunches(punches: Date[], duplicateWindowMinutes = 0): Date[] {
+  if (punches.length === 0) return [];
+  const sorted = [...punches].sort((a, b) => a.getTime() - b.getTime());
+  if (duplicateWindowMinutes <= 0) return sorted;
+  const minGapMs = duplicateWindowMinutes * 60_000;
+  const kept: Date[] = [sorted[0]];
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i].getTime() - kept[kept.length - 1].getTime() >= minGapMs) {
+      kept.push(sorted[i]);
+    }
+  }
+  return kept;
+}
+
+export interface PeriodRule {
+  number: number;
+  name: string;
+  startsAt: string;
+  endsAt: string;
+  slotType?: string;
+  trackBiometric?: boolean;
+  graceMinutes?: number;
+}
+
+/** Evaluates punches against a single dynamic period window. */
+export function periodStatusFromPunches(
+  punches: Date[],
+  period: PeriodRule,
+  timeZone: string,
+  duplicateWindowMinutes = 0,
+): PunchResult | null {
+  if (period.trackBiometric === false) return null;
+  if (period.slotType === 'BREAK' || period.slotType === 'LUNCH') return null;
+  const sorted = deduplicatePunches(punches, duplicateWindowMinutes);
+  const start = minutesOf(period.startsAt);
+  const end = minutesOf(period.endsAt);
+  const grace = period.graceMinutes ?? 10;
+  // Allow punches up to 15 min before period start (arrival for class) until period end.
+  const matching = sorted.filter((p) => {
+    const m = localMinutes(p, timeZone);
+    return m >= start - 15 && m <= end;
+  });
+  if (matching.length === 0) return null;
+  const inTime = matching[0];
+  const outTime = matching.length > 1 ? matching[matching.length - 1] : null;
+  const arrived = localMinutes(inTime, timeZone);
+  const status: AttendanceStatus = arrived > start + grace ? 'LATE' : 'PRESENT';
+  const note = status === 'LATE' ? `Late by ${arrived - start} min` : null;
+  return { status, inTime, outTime, note };
+}
+
 export function statusFromPunches(
   punches: Date[],
   shift: ShiftRule | null,
   timeZone: string,
+  duplicateWindowMinutes = 0,
 ): PunchResult | null {
-  if (punches.length === 0) return null;
-  const sorted = [...punches].sort((a, b) => a.getTime() - b.getTime());
+  const sorted = deduplicatePunches(punches, duplicateWindowMinutes);
+  if (sorted.length === 0) return null;
   const inTime = sorted[0];
   const outTime = sorted.length > 1 ? sorted[sorted.length - 1] : null;
   if (!shift) return { status: 'PRESENT', inTime, outTime, note: null };
@@ -181,17 +238,20 @@ export function readStatus(value: string): AttendanceStatus | null {
     LV: 'ON_LEAVE',
     LEAVE: 'ON_LEAVE',
     ON_LEAVE: 'ON_LEAVE',
+    HOL: 'HOLIDAY' as AttendanceStatus,
+    HOLIDAY: 'HOLIDAY' as AttendanceStatus,
   };
   return words[v] ?? null;
 }
 
 /** Short letters for registers and exports. */
-export const SHORT: Record<AttendanceStatus, string> = {
+export const SHORT: Record<string, string> = {
   PRESENT: 'P',
   ABSENT: 'A',
   LATE: 'L',
   HALF_DAY: 'H',
   ON_LEAVE: 'Lv',
+  HOLIDAY: 'Hd',
 };
 
 /** The moment of a wall-clock time ("09:05" or "09:05:30") on a day ("2026-12-03") in a time zone. */

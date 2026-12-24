@@ -19,14 +19,24 @@
  *     kept as IGNORED with the reason.
  */
 import { TenantClient } from '@app/common/clients/tenant.client';
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { AttendanceStatus } from '@eduplatform/prisma-attendance';
 import type { AttendanceDevice, AttendanceDeviceUser } from '@eduplatform/prisma-attendance';
 import { timingSafeEqual } from 'crypto';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
 import { StudentsClient } from '@app/common/clients/students.client';
-import { atLocalTime, localDay, mergeWins, statusFromPunches } from './attendance-rules';
+import {
+  atLocalTime,
+  localDay,
+  mergeWins,
+  periodStatusFromPunches,
+  statusFromPunches,
+} from './attendance-rules';
 import { AttendanceSettingsService, EffectiveSettings } from './attendance-settings.service';
+import { DeviceLogsService } from './device-logs.service';
 import { hashSecret } from './device-keys';
 import { currentRecords, saveMark, saveStaffMark } from './records';
 import { addDays, daysBefore, parseDay, todayIn } from './working-days';
@@ -46,12 +56,15 @@ export interface PunchSummary {
 
 @Injectable()
 export class PunchesService {
+  private readonly logger = new Logger(PunchesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly settings: AttendanceSettingsService,
     private readonly students: StudentsClient,
     private readonly tenant: TenantClient,
+    @Optional() private readonly deviceLogs?: DeviceLogsService,
   ) {}
 
   // --- Device login --------------------------------------------------------------------------------
@@ -140,6 +153,39 @@ export class PunchesService {
           },
         });
         const mapped = new Map(mappings.map((m) => [m.deviceUserId, m]));
+
+        // Auto-map unmapped deviceUserIds against Student.admissionNo when enabled on the device.
+        if (device.autoMapByAdmissionNo) {
+          const unmappedIds = [...new Set(fresh.map((p) => p.deviceUserId))].filter(
+            (id) => !mapped.has(id),
+          );
+          if (unmappedIds.length > 0) {
+            const matchedStudents =
+              (await this.students.byAdmissionNos(organizationId, unmappedIds, true)) ?? [];
+            const byAdm = new Map(
+              matchedStudents
+                .filter((s) => s.branchId === device.branchId)
+                .map((s) => [s.admissionNo.toUpperCase(), s]),
+            );
+            for (const uid of unmappedIds) {
+              const stu = byAdm.get(uid.toUpperCase());
+              if (!stu) continue;
+              const created = await db.attendanceDeviceUser.upsert({
+                where: { branchId_deviceUserId: { branchId: device.branchId, deviceUserId: uid } },
+                create: {
+                  organizationId,
+                  branchId: device.branchId,
+                  deviceUserId: uid,
+                  person: 'STUDENT',
+                  studentId: stu.id,
+                  personName: stu.fullName,
+                },
+                update: {},
+              });
+              mapped.set(uid, created);
+            }
+          }
+        }
         await db.attendancePunch.createMany({
           data: fresh.map((p) => ({
             organizationId,
@@ -172,6 +218,7 @@ export class PunchesService {
           processed: days.size - ignored,
         };
         if (fresh.length > 0) {
+          this.deviceLogs?.markUpdated(device.branchId);
           await this.audit.log(
             db,
             { type: 'unknown', id: null, name: `Device: ${device.name}`, organizationId },
@@ -207,6 +254,7 @@ export class PunchesService {
     const settings = await this.settings.effective(db, organizationId, branchId);
     const days = new Set(waiting.map((p) => localDay(p.punchedAt, settings.timeZone)));
     for (const day of days) await this.processDay(db, organizationId, mapping, day, settings);
+    this.deviceLogs?.markUpdated(branchId);
     return waiting.length;
   }
 
@@ -240,7 +288,10 @@ export class PunchesService {
     };
     const date = parseDay(day)!;
     const info = await this.settings.dayInfo(db, organizationId, mapping.branchId, date);
-    if (!info.working) return ignore(`Not a working day: ${info.reason}`);
+    const allowHolidayBio = Boolean(info.allowBiometric || settings.allowBiometricOnHoliday);
+    if (!info.working && !allowHolidayBio) {
+      return ignore(`Not a working day: ${info.reason}`);
+    }
     if (day < daysBefore(todayIn(settings.timeZone), settings.lockDays)) {
       return ignore('The day is locked');
     }
@@ -256,7 +307,8 @@ export class PunchesService {
         person: 'STUDENT',
         classId: placement.classId,
       });
-      const result = statusFromPunches(times, shift, settings.timeZone)!;
+      const dupWin = settings.duplicateWindowMinutes ?? 0;
+      const result = statusFromPunches(times, shift, settings.timeZone, dupWin)!;
       const current = (await currentRecords(db, [mapping.studentId!], date, 0)).get(
         mapping.studentId!,
       );
@@ -272,8 +324,8 @@ export class PunchesService {
             branchId: placement.branchId,
             date,
             period: 0,
-            status: result.status,
-            remark: result.note,
+            status: !info.working ? 'PRESENT' : result.status,
+            remark: !info.working ? (info.reason ?? 'Special class / Holiday') : result.note,
             source: 'BIOMETRIC',
             inTime: result.inTime,
             outTime: result.outTime,
@@ -282,12 +334,87 @@ export class PunchesService {
           'From the biometric device',
         );
       }
+      // On a holiday/bandh with biometric enabled, mark unmarked classmates as HOLIDAY (not ABSENT).
+      if (!info.working) {
+        const classmates = await this.students.placedIn(
+          organizationId,
+          placement.classId,
+          placement.academicYearId,
+          date,
+        );
+        const existingMap = await currentRecords(
+          db,
+          classmates.map((c) => c.studentId),
+          date,
+          0,
+        );
+        for (const classmate of classmates) {
+          if (classmate.studentId === mapping.studentId || existingMap.has(classmate.studentId))
+            continue;
+          await saveMark(
+            db,
+            organizationId,
+            device,
+            {
+              studentId: classmate.studentId,
+              classId: placement.classId,
+              academicYearId: placement.academicYearId,
+              branchId: placement.branchId,
+              date,
+              period: 0,
+              status: 'HOLIDAY' as AttendanceStatus,
+              remark: info.reason ?? 'Holiday',
+              source: 'BIOMETRIC',
+              inTime: null,
+              outTime: null,
+            },
+            undefined,
+            info.reason ?? 'Holiday',
+          );
+        }
+      } else if (settings.markingMode === 'PERIOD') {
+        const periods = await this.settings.periodsOf(db, mapping.branchId);
+        for (const period of periods) {
+          const periodResult = periodStatusFromPunches(times, period, settings.timeZone, dupWin);
+          if (!periodResult) continue;
+          const periodCurrent = (
+            await currentRecords(db, [mapping.studentId!], date, period.number)
+          ).get(mapping.studentId!);
+          if (mergeWins(periodCurrent?.source ?? null, 'BIOMETRIC', settings.mergeRule)) {
+            await saveMark(
+              db,
+              organizationId,
+              device,
+              {
+                studentId: mapping.studentId!,
+                classId: placement.classId,
+                academicYearId: placement.academicYearId,
+                branchId: placement.branchId,
+                date,
+                period: period.number,
+                status: periodResult.status,
+                remark: periodResult.note,
+                source: 'BIOMETRIC',
+                inTime: periodResult.inTime,
+                outTime: periodResult.outTime,
+              },
+              periodCurrent,
+              `From the biometric device (${period.name})`,
+            );
+          }
+        }
+      }
     } else {
       const shift = await this.settings.shiftFor(db, mapping.branchId, {
         person: 'STAFF',
         userId: mapping.userId,
       });
-      const result = statusFromPunches(times, shift, settings.timeZone)!;
+      const result = statusFromPunches(
+        times,
+        shift,
+        settings.timeZone,
+        settings.duplicateWindowMinutes ?? 0,
+      )!;
       const current = await db.attendanceStaffRecord.findFirst({
         where: { userId: mapping.userId!, date, isCurrent: true },
       });
@@ -316,6 +443,90 @@ export class PunchesService {
     });
     return true;
   }
+
+  /**
+   * Archives raw punches older than `cutoff` (default: start of today in the org's time zone) to
+   * `<archiveRoot>/<organizationId>/<YYYY-MM-DD>.jsonl` on disk, then removes them from
+   * `attendance_punches` so the database stays small while `attendance_records` remain intact.
+   */
+  async archivePastPunchesForOrg(
+    organizationId: string,
+    cutoff?: Date,
+    archiveRoot = process.env.PUNCH_ARCHIVE_DIR || join(process.cwd(), 'storage', 'punches'),
+  ): Promise<{ archived: number }> {
+    const org = await this.tenant.organization(organizationId);
+    const timeZone = org?.timeZone ?? 'Asia/Kolkata';
+    const retentionDays = Math.max(
+      1,
+      Number(process.env.PUNCH_RETENTION_DAYS ?? 1) || 1,
+    );
+    const today = todayIn(timeZone);
+    const cutoffDay = retentionDays > 1 ? isoDayOf(addDays(parseDay(today)!, -(retentionDays - 1))) : today;
+    const before = cutoff ?? atLocalTime(cutoffDay, '00:00:00', timeZone);
+
+    return this.prisma.forOrganization(organizationId, async (db) => {
+      const oldPunches = await db.attendancePunch.findMany({
+        where: { organizationId, punchedAt: { lt: before } },
+        orderBy: { punchedAt: 'asc' },
+        take: 2000,
+      });
+      if (oldPunches.length === 0) return { archived: 0 };
+
+      const byDay = new Map<string, string[]>();
+      for (const p of oldPunches) {
+        const day = localDay(p.punchedAt, timeZone);
+        const list = byDay.get(day) ?? [];
+        list.push(
+          JSON.stringify({
+            id: p.id,
+            organizationId: p.organizationId,
+            branchId: p.branchId,
+            deviceId: p.deviceId,
+            deviceUserId: p.deviceUserId,
+            punchedAt: p.punchedAt.toISOString(),
+            state: p.state,
+            note: p.note,
+            receivedAt: p.receivedAt.toISOString(),
+          }),
+        );
+        byDay.set(day, list);
+      }
+
+      const orgDir = join(archiveRoot, organizationId);
+      mkdirSync(orgDir, { recursive: true });
+      for (const [day, lines] of byDay) {
+        appendFileSync(join(orgDir, `${day}.jsonl`), `${lines.join('\n')}\n`, 'utf8');
+      }
+
+      await db.attendancePunch.deleteMany({
+        where: { id: { in: oldPunches.map((p) => p.id) } },
+      });
+      for (const branchId of new Set(oldPunches.map((p) => p.branchId))) {
+        this.deviceLogs?.markUpdated(branchId);
+      }
+      this.logger.log(`Archived ${oldPunches.length} past punches for org ${organizationId} to ${orgDir}`);
+      return { archived: oldPunches.length };
+    });
+  }
+
+  /** Archives past-day raw punches across every organization with the Attendance module. */
+  async archivePastPunchesEverywhere(): Promise<void> {
+    try {
+      const organizationIds = await this.tenant.organizationIds({ module: 'attendance' });
+      for (const orgId of organizationIds) {
+        let res = await this.archivePastPunchesForOrg(orgId);
+        while (res.archived >= 2000) {
+          res = await this.archivePastPunchesForOrg(orgId);
+        }
+      }
+    } catch (error) {
+      this.logger.error(`Punch archive failed: ${(error as Error).message}`);
+    }
+  }
+}
+
+function isoDayOf(d: Date): string {
+  return d.toISOString().slice(0, 10);
 }
 
 /**

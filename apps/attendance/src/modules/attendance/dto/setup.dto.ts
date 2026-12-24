@@ -87,6 +87,18 @@ export class UpdateAttendanceSettingsDto {
   @IsString()
   @Length(3, 60)
   timeZone?: string;
+
+  /** Punches closer than this many minutes count as duplicates (default 5). */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(60)
+  duplicateWindowMinutes?: number | null;
+
+  /** When true, punches on a holiday mark those students Present and the rest Holiday. */
+  @IsOptional()
+  @IsBoolean()
+  allowBiometricOnHoliday?: boolean | null;
 }
 
 export class PeriodDto {
@@ -106,6 +118,20 @@ export class PeriodDto {
   /** @example 09:45 */
   @Matches(TIME, { message: 'endsAt must be a time like 09:45' })
   endsAt: string;
+
+  @IsOptional()
+  @IsString()
+  slotType?: 'CLASS' | 'LIBRARY' | 'LAB' | 'BREAK' | 'LUNCH' | 'OTHER';
+
+  @IsOptional()
+  @IsBoolean()
+  trackBiometric?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(120)
+  graceMinutes?: number;
 }
 
 export class CreatePeriodDto extends PeriodDto {
@@ -124,6 +150,11 @@ export class WorkingDayDto {
   /** true = an extra working day (e.g. a Saturday); false = no attendance that day. */
   @IsBoolean()
   working: boolean;
+
+  /** When working=false (holiday/bandh), allow biometric punches to mark Present + Holiday for others. */
+  @IsOptional()
+  @IsBoolean()
+  allowBiometric?: boolean;
 
   @IsString()
   @Length(1, 120)

@@ -5,6 +5,7 @@ import {
   AttendanceDeviceKind,
   AttendanceDeviceProtocol,
   AttendancePerson,
+  AttendanceSyncMode,
   PunchState,
 } from '@eduplatform/prisma-attendance';
 import { Type } from 'class-transformer';
@@ -15,8 +16,10 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsObject,
   IsOptional,
   IsString,
+  IsUrl,
   IsUUID,
   Length,
   Matches,
@@ -38,10 +41,37 @@ export class CreateDeviceDto {
   @IsEnum(AttendanceDeviceKind)
   kind: AttendanceDeviceKind;
 
-  /** JSON (default) = our device API with a key; ICLOCK = ZKTeco / eSSL push (serial number). */
+  /** JSON / ICLOCK = push; SOAP_XML / JSON_REST = pull. */
   @IsOptional()
   @IsEnum(AttendanceDeviceProtocol)
   protocol?: AttendanceDeviceProtocol;
+
+  @IsOptional()
+  @IsEnum(AttendanceSyncMode)
+  syncMode?: AttendanceSyncMode;
+
+  @IsOptional()
+  @IsUrl({ require_tld: false })
+  @Length(1, 500)
+  pullUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(1, 100)
+  apiUsername?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(1, 200)
+  apiPassword?: string;
+
+  @IsOptional()
+  @IsObject()
+  adapterConfig?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsBoolean()
+  autoMapByAdmissionNo?: boolean;
 }
 
 export class UpdateDeviceDto {
@@ -59,8 +89,55 @@ export class UpdateDeviceDto {
   protocol?: AttendanceDeviceProtocol;
 
   @IsOptional()
+  @IsEnum(AttendanceSyncMode)
+  syncMode?: AttendanceSyncMode;
+
+  @IsOptional()
+  @IsUrl({ require_tld: false })
+  @Length(0, 500)
+  pullUrl?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 100)
+  apiUsername?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 200)
+  apiPassword?: string | null;
+
+  @IsOptional()
+  @IsObject()
+  adapterConfig?: Record<string, unknown> | null;
+
+  @IsOptional()
+  @IsBoolean()
+  autoMapByAdmissionNo?: boolean;
+
+  @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+}
+
+export class SyncDeviceDto {
+  @IsOptional()
+  @IsDateString()
+  fromDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  toDate?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  force?: boolean;
+}
+
+export class SyncAllDevicesDto extends SyncDeviceDto {
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
 }
 
 export class DeviceUserDto {
@@ -90,6 +167,10 @@ export class PunchesQuery {
   @IsOptional()
   @IsEnum(PunchState)
   state?: PunchState;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  date?: string;
 }
 
 /** One punch as the device saw it. */

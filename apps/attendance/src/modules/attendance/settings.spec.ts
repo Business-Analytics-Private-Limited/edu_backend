@@ -202,6 +202,8 @@ describe('AttendanceSettingsService: rules in force', () => {
       alertChannels: ['APP'],
       mergeRule: 'MANUAL_WINS',
       timeZone: 'Asia/Kolkata',
+      duplicateWindowMinutes: 5,
+      allowBiometricOnHoliday: false,
     });
     db.rows.attendanceSettings = [
       {

@@ -37,7 +37,12 @@ import { CurrentUser, OrganizationId } from '@app/common/decorators/current-user
 import { AlertsService } from './alerts.service';
 import { AttendanceImportService } from './attendance-import.service';
 import { DevicesService } from './devices.service';
-import { CreateDeviceDto, DeviceUserDto, PunchesQuery, UpdateDeviceDto } from './dto/devices.dto';
+import {
+  CreateDeviceDto,
+  DeviceUserDto,
+  PunchesQuery,
+  UpdateDeviceDto,
+} from './dto/devices.dto';
 import { ImportAttendanceDto, ImportRunsQuery } from './dto/import.dto';
 import { BranchQuery, OptionalBranchQuery } from './dto/setup.dto';
 
@@ -61,6 +66,16 @@ export class DevicesController {
     return this.devices.list(organizationId, query.branchId, user);
   }
 
+  @Get('devices/logs-status')
+  @RequirePermission('attendance.device.view')
+  logsStatus(
+    @OrganizationId() organizationId: string,
+    @Query() query: BranchQuery,
+    @CurrentUser() user: CurrentUserType,
+  ) {
+    return this.devices.logsStatus(organizationId, query.branchId, user);
+  }
+
   @Post('devices')
   @RequirePermission('attendance.device.create')
   create(
@@ -80,6 +95,16 @@ export class DevicesController {
     @CurrentUser() user: CurrentUserType,
   ) {
     return this.devices.update(organizationId, id, body, user);
+  }
+
+  @Get('devices/:id/polls')
+  @RequirePermission('attendance.device.view')
+  polls(
+    @OrganizationId() organizationId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: CurrentUserType,
+  ) {
+    return this.devices.polls(organizationId, id, user);
   }
 
   @Post('devices/:id/new-key')
@@ -141,6 +166,16 @@ export class DevicesController {
     @CurrentUser() user: CurrentUserType,
   ) {
     return this.devices.punchList(organizationId, query, user);
+  }
+
+  @Get('punches/archive-days')
+  @RequirePermission('attendance.device.view')
+  archivedPunchDays(
+    @OrganizationId() organizationId: string,
+    @Query() query: BranchQuery,
+    @CurrentUser() user: CurrentUserType,
+  ) {
+    return this.devices.archivedPunchDays(organizationId, query.branchId, user);
   }
 
   @Post('imports')

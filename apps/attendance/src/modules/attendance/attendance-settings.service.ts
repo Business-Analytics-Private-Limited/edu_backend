@@ -47,6 +47,8 @@ export interface EffectiveSettings {
   alertChannels: AttendanceAlertChannel[];
   mergeRule: AttendanceMergeRule;
   timeZone: string;
+  duplicateWindowMinutes: number;
+  allowBiometricOnHoliday: boolean;
 }
 
 export const DEFAULTS = {
@@ -55,11 +57,14 @@ export const DEFAULTS = {
   threshold: 75,
   alertChannels: ['APP'] as AttendanceAlertChannel[],
   mergeRule: 'MANUAL_WINS' as AttendanceMergeRule,
+  duplicateWindowMinutes: 5,
+  allowBiometricOnHoliday: false,
 };
 
 export interface DayInfo {
   working: boolean;
   reason?: string;
+  allowBiometric?: boolean;
 }
 
 @Injectable()
@@ -84,21 +89,32 @@ export class AttendanceSettingsService {
     ]);
     const org = rows.find((r) => r.branchId === null);
     const branch = branchId ? rows.find((r) => r.branchId === branchId) : undefined;
-    const pick = <K extends 'markingMode' | 'lockDays' | 'threshold' | 'mergeRule'>(key: K) =>
-      branch?.[key] ?? org?.[key] ?? DEFAULTS[key];
+    const pick = <
+      K extends
+        | 'markingMode'
+        | 'lockDays'
+        | 'threshold'
+        | 'mergeRule'
+        | 'duplicateWindowMinutes'
+        | 'allowBiometricOnHoliday',
+    >(
+      key: K,
+    ) => (branch as Record<string, unknown> | undefined)?.[key] ?? (org as Record<string, unknown> | undefined)?.[key] ?? DEFAULTS[key];
     const channels = branch?.alertChannels.length
       ? branch.alertChannels
       : org?.alertChannels.length
         ? org.alertChannels
         : DEFAULTS.alertChannels;
     const settings: EffectiveSettings = {
-      markingMode: pick('markingMode'),
+      markingMode: pick('markingMode') as AttendanceMarkingMode,
       weeklyOffDays: branch?.weeklyOffDays.length ? branch.weeklyOffDays : academicOff,
-      lockDays: pick('lockDays'),
-      threshold: pick('threshold'),
+      lockDays: pick('lockDays') as number,
+      threshold: pick('threshold') as number,
       alertChannels: channels,
-      mergeRule: pick('mergeRule'),
+      mergeRule: pick('mergeRule') as AttendanceMergeRule,
       timeZone: organization.timeZone,
+      duplicateWindowMinutes: pick('duplicateWindowMinutes') as number,
+      allowBiometricOnHoliday: pick('allowBiometricOnHoliday') as boolean,
     };
     return settings;
   }
@@ -128,7 +144,14 @@ export class AttendanceSettingsService {
       const holiday = holidays.find((h) => h.startsOn <= d && h.endsOn >= d);
       let info: DayInfo = { working: true };
       if (exception) {
-        info = exception.working ? { working: true } : { working: false, reason: exception.note };
+        const allowBio = Boolean((exception as { allowBiometric?: boolean }).allowBiometric);
+        info = exception.working
+          ? { working: true }
+          : {
+              working: false,
+              reason: exception.note,
+              ...(allowBio ? { allowBiometric: true } : {}),
+            };
       } else if (holiday) {
         info = { working: false, reason: `Holiday: ${holiday.name}` };
       } else if (settings.weeklyOffDays.includes(d.getUTCDay())) {
@@ -184,6 +207,12 @@ export class AttendanceSettingsService {
           threshold: own?.threshold ?? null,
           alertChannels: own?.alertChannels.length ? own.alertChannels : null,
           mergeRule: own?.mergeRule ?? null,
+          duplicateWindowMinutes:
+            (own as { duplicateWindowMinutes?: number | null } | null)?.duplicateWindowMinutes ??
+            null,
+          allowBiometricOnHoliday:
+            (own as { allowBiometricOnHoliday?: boolean | null } | null)?.allowBiometricOnHoliday ??
+            null,
         },
         effective,
       };
@@ -218,6 +247,8 @@ export class AttendanceSettingsService {
         alertChannels:
           dto.alertChannels === undefined ? undefined : [...new Set(dto.alertChannels ?? [])],
         mergeRule: dto.mergeRule,
+        duplicateWindowMinutes: dto.duplicateWindowMinutes,
+        allowBiometricOnHoliday: dto.allowBiometricOnHoliday,
       };
       const after = before
         ? await db.attendanceSettings.update({ where: { id: before.id }, data })
@@ -262,7 +293,6 @@ export class AttendanceSettingsService {
     return db.attendancePeriod.findMany({
       where: { branchId },
       orderBy: { number: 'asc' },
-      select: { id: true, number: true, name: true, startsAt: true, endsAt: true },
     });
   }
 
@@ -393,7 +423,11 @@ export class AttendanceSettingsService {
       const day = existing
         ? await db.attendanceWorkingDay.update({
             where: { id: existing.id },
-            data: { working: dto.working, note: dto.note },
+            data: {
+              working: dto.working,
+              note: dto.note,
+              ...(dto.allowBiometric !== undefined ? { allowBiometric: dto.allowBiometric } : {}),
+            } as never,
           })
         : await db.attendanceWorkingDay.create({
             data: {
@@ -402,7 +436,8 @@ export class AttendanceSettingsService {
               date,
               working: dto.working,
               note: dto.note,
-            },
+              allowBiometric: dto.allowBiometric ?? false,
+            } as never,
           });
       await this.audit.log(db, actor, {
         action: existing ? 'update' : 'create',
