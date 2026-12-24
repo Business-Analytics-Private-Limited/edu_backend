@@ -8,7 +8,9 @@
  * In live mode the ids of the sample run are replaced by the ids your server answered, so the
  * steps of a flow can be sent one after another without copying ids.
  *
- * Log in once (the ID card in the menu, or any login step): the bearer token then goes with every
+ * "Organization setup" in the nav bar adds an organization with a form instead of JSON.
+ *
+ * Log in once (the ID card in the nav bar, or any login step): the bearer token then goes with every
  * request. Tokens and passwords stay in memory, so closing or reloading the page forgets them.
  */
 {
@@ -288,6 +290,16 @@
   }
 
   // --- Sending -----------------------------------------------------------------------------------
+  /** Remembers what a successful answer brought: ids, names, and what was made last. */
+  function learnFrom(k, body) {
+    done.add(k);
+    for (const id of JSON.stringify(body ?? '').match(UUID) ?? []) liveIds.add(id);
+    const made = body?.guardianId ?? body?.id ?? body?.run?.id ?? body?.runId;
+    if (verbOf(k) === 'POST' && made) last[kindOf(pathOf(k))] = made;
+    rememberRecords(body);
+    learnIds(sampleOf(k)?.response.body, body);
+  }
+
   async function send() {
     sent = true;
     const state = current();
@@ -328,13 +340,7 @@
         };
       }
       if (res.ok) {
-        done.add(asked);
-        for (const id of JSON.stringify(answer.body ?? '').match(UUID) ?? []) liveIds.add(id);
-        const made =
-          answer.body?.guardianId ?? answer.body?.id ?? answer.body?.run?.id ?? answer.body?.runId;
-        if (verbOf(asked) === 'POST' && made) last[kindOf(pathOf(asked))] = made;
-        rememberRecords(answer.body);
-        learnIds(sampleOf(asked)?.response.body, answer.body);
+        learnFrom(asked, answer.body);
         if (answer.body?.accessToken) rememberLogin(answer.body, JSON.parse(state.body).password); // later steps go as this person
         if (login && asked.endsWith('/auth/logout')) forgetLogin(login.email);
         if (login && asked.endsWith('/auth/change-password')) {
@@ -371,6 +377,43 @@
     return parts.join(' \\\n  ');
   }
 
+  /** The request as JavaScript, to paste into a frontend's server code. */
+  function javascript() {
+    const state = current();
+    const base = live && !API ? location.origin : 'http://localhost:3000';
+    const headers = [];
+    if (needsToken()) headers.push('    Authorization: `Bearer ${accessToken}`,');
+    if (needsDeviceKey()) headers.push("    'X-Device-Key': deviceKey,");
+    const lines = [];
+    let body = '';
+    if (state.form) {
+      lines.push('const form = new FormData();');
+      for (const [name, value] of Object.entries(state.form))
+        lines.push(
+          `form.append('${name}', ${String(value).startsWith('<file') ? 'file' : JSON.stringify(translate(String(value)))});`,
+        );
+      body = '  body: form,';
+    } else if (state.body !== null) {
+      headers.push(`    'Content-Type': '${state.isText ? 'text/plain' : 'application/json'}',`);
+      const text = translate(state.body);
+      body = state.isText
+        ? `  body: ${JSON.stringify(text)},`
+        : `  body: JSON.stringify(${text.replace(/\n/g, '\n  ')}),`;
+    }
+    const binary = sampleOf(key).response.body?.binary;
+    const isText = typeof sampleOf(key).response.body === 'string';
+    return [
+      ...lines,
+      `const response = await fetch(${JSON.stringify(base + urlOf(state))}, {`,
+      `  method: '${verbOf(key)}',`,
+      ...(headers.length ? ['  headers: {', ...headers, '  },'] : []),
+      ...(body ? [body] : []),
+      '});',
+      `const answer = await response.${binary ? 'blob' : isText ? 'text' : 'json'}();`,
+      'if (!response.ok) throw new Error(`The API answered ${response.status}`);',
+    ].join('\n');
+  }
+
   // --- The side menu ---------------------------------------------------------------------------------
   const menuItems = []; // every endpoint of the menu: { f, k, row, button }
 
@@ -381,7 +424,7 @@
       { className: `end ${verbOf(k)}`, title: short(k), on: { click: () => openStep(k, f, true) } },
       el('span', { className: 'n' }, String(number)),
       el('span', {}, opOf(k).summary),
-      el('small', {}, verb, pathOf(k).replace('/api/v1', ' ')),
+      el('small', {}, verb),
     );
   }
 
@@ -455,12 +498,12 @@
     for (const f of data.flows) {
       const sentSteps = f.steps.filter((k) => done.has(k)).length;
       f.count.textContent = sentSteps
-        ? `${sentSteps} of ${f.steps.length} done`
+        ? `${sentSteps} of ${f.steps.length}`
         : `${f.steps.length} steps`;
     }
   }
 
-  /** The ID card on top of the menu: whose token is sent. */
+  /** The ID card in the nav bar: whose token is sent. */
   function drawPass() {
     const login = logins.get(active);
     const initials = (login?.name ?? '?')
@@ -474,7 +517,7 @@
         'span',
         {},
         el('b', {}, login ? login.name : 'Log in'),
-        el('small', {}, login ? login.about : 'Get a token once, use it for every request'),
+        el('small', {}, login ? login.about : 'Get a bearer token'),
       ),
     );
     if (login) $('pass').title = 'Switch, log out or copy the token';
@@ -878,6 +921,30 @@
     );
   }
 
+  /** A list for a parameter with fixed values, else a text field; an empty one shows an example. */
+  function paramInput(p, state) {
+    const props = {
+      id: `param-${p.name}`,
+      on: { input: (e) => ((state.values[p.name] = e.target.value), (state.typed = true)) },
+    };
+    const value = translate(state.values[p.name] ?? '');
+    if (!p.values)
+      return el('input', {
+        ...props,
+        value,
+        autocomplete: 'off',
+        placeholder: p.example ? `e.g. ${translate(p.example)}` : '',
+      });
+    const list = el(
+      'select',
+      props,
+      el('option', { value: '' }, 'Not set'),
+      ...p.values.map((v) => el('option', { value: v }, v)),
+    );
+    list.value = value;
+    return list;
+  }
+
   function requestPart() {
     const op = opOf(key);
     const state = current();
@@ -905,16 +972,11 @@
               el(
                 'small',
                 {},
-                p.in === 'path' ? 'in the path' : p.required ? 'required' : 'optional',
+                p.in === 'path'
+                  ? 'in the path'
+                  : `${p.required ? 'required' : 'optional'}${p.note ? `. ${p.note}` : ''}`,
               ),
-              el('input', {
-                id: `param-${p.name}`,
-                value: translate(state.values[p.name] ?? ''),
-                autocomplete: 'off',
-                on: {
-                  input: (e) => ((state.values[p.name] = e.target.value), (state.typed = true)),
-                },
-              }),
+              paramInput(p, state),
             ),
           ),
         ),
@@ -965,8 +1027,15 @@
         ),
         el('p', { id: 'bodyError', className: 'msg err', role: 'alert' }),
       );
-    if (!op.params.length && !state.form && state.body === null)
-      part.append(el('p', { className: 'msg' }, 'This call needs no values.'));
+    part.append(
+      el(
+        'p',
+        { className: 'msg' },
+        op.params.length || state.form || state.body !== null
+          ? 'Filled in with example data. Change anything you like.'
+          : 'This call needs no values.',
+      ),
+    );
     const all = urlOf(state) + (state.body ?? '') + JSON.stringify(state.form ?? '');
     if (live && unknownIds(translate(all)).length)
       part.append(
@@ -983,10 +1052,11 @@
         el(
           'button',
           { id: 'send', className: 'go', title: 'Ctrl + Enter', on: { click: send } },
-          live ? 'Send request' : 'Show the answer',
+          'Send request',
         ),
         copyButton('Copy as cURL', curl),
-        el('button', { on: { click: () => (delete edits[place()], draw()) } }, 'Reset'),
+        copyButton('Copy as JavaScript', javascript),
+        el('button', { on: { click: () => (delete edits[place()], draw()) } }, 'Use example data'),
       ),
     );
     return part;
@@ -1014,18 +1084,13 @@
   }
 
   function answerPart() {
-    const part = el('section', { ariaLive: 'polite' }, el('h2', {}, 'Answer'));
+    const part = el('section', { ariaLive: 'polite' });
     if (live) {
       if (!answer) {
-        part.append(
-          el(
-            'p',
-            { className: 'msg' },
-            'Nothing sent yet. Below is the recorded answer, to know what to expect.',
-          ),
-        );
+        part.append(el('h2', {}, 'Example answer'));
       } else {
         part.append(
+          el('h2', {}, 'Answer'),
           el(
             'div',
             { className: 'result' },
@@ -1050,21 +1115,18 @@
             ),
           );
         else part.append(jsonView(answer.body));
-        return part;
+        part.append(el('h2', { style: 'margin-top:24px' }, 'Example answer'));
       }
-    } else if (!sent) {
-      part.append(
-        el('p', { className: 'msg empty' }, 'Press “Show the answer” to see what the API replied.'),
-      );
-      return part;
     } else {
-      part.append(
-        el(
-          'p',
-          { className: 'msg' },
-          'Recorded in the sample run; it does not change with your edits.',
-        ),
-      );
+      part.append(el('h2', {}, 'Example answer'));
+      if (sent)
+        part.append(
+          el(
+            'p',
+            { className: 'msg' },
+            'This is the recorded answer to the example data; your edits do not change it. On a running backend this button really sends.',
+          ),
+        );
     }
     const { samples } = opOf(key);
     const sample = samples[shown];
@@ -1084,6 +1146,10 @@
       );
     else part.append(el('p', {}, statusBadge(sample.response.status)));
     const body = sample.response.body;
+    if (sample.byHand)
+      part.append(
+        el('p', { className: 'msg' }, 'Written by hand: this list was empty in the sample run.'),
+      );
     // A refusal was recorded with other values than the ones in the form: say which.
     if (sample !== sampleOf(key))
       part.append(
@@ -1101,6 +1167,19 @@
     return part;
   }
 
+  /** The value of a body field in the samples: "branches[].name" is the name of the first branch. */
+  function exampleOf(name) {
+    for (const { request } of opOf(key).samples) {
+      let value = request.body;
+      for (const part of name.split('.')) {
+        value = value?.[part.replace('[]', '')];
+        if (part.endsWith('[]')) value = value?.[0];
+      }
+      if (value !== undefined && value !== null) return translate(JSON.stringify(value));
+    }
+    return '';
+  }
+
   function fieldTable(fields) {
     return el(
       'details',
@@ -1112,7 +1191,11 @@
         el(
           'table',
           {},
-          el('thead', {}, el('tr', {}, ...['Field', 'Type', 'Note'].map((t) => el('th', {}, t)))),
+          el(
+            'thead',
+            {},
+            el('tr', {}, ...['Field', 'Example', 'Type', 'Note'].map((t) => el('th', {}, t))),
+          ),
           el(
             'tbody',
             {},
@@ -1121,6 +1204,7 @@
                 'tr',
                 {},
                 el('td', {}, el('code', {}, f.name), f.required ? ' (required)' : ''),
+                el('td', { className: 'ex' }, exampleOf(f.name)),
                 el('td', {}, f.type),
                 el('td', {}, f.note),
               ),
@@ -1162,6 +1246,262 @@
             )
           : null,
     );
+  }
+
+  // --- Organization setup: the popup --------------------------------------------------------------------
+  const CREATE = 'POST /api/v1/super-admin/organizations';
+  const SWITCH_MODULE = 'PUT /api/v1/super-admin/organizations/{id}/modules/{moduleKey}';
+  // In this order, because a module may need the ones before it.
+  const MODULES = ['academic', 'students', 'attendance', 'evaluation', 'portal'];
+  const RELATED = {
+    'GET /api/v1/super-admin/organizations': 'List organizations',
+    'PATCH /api/v1/super-admin/organizations/{id}': 'Edit',
+    'POST /api/v1/super-admin/organizations/{id}/branches': 'Add a branch',
+    [SWITCH_MODULE]: 'Switch a module on or off',
+    'POST /api/v1/super-admin/organizations/{id}/admins/{userId}/reset-password':
+      'Reset admin password',
+    'POST /api/v1/super-admin/organizations/{id}/suspend': 'Suspend',
+    'POST /api/v1/super-admin/organizations/{id}/activate': 'Activate',
+  };
+  const setupFields = () => $('setupForm').elements;
+
+  function addBranch({ name = '', code = '' } = {}) {
+    const isFirst = !$('branches').children.length;
+    const row = el(
+      'div',
+      { className: 'branch' },
+      el(
+        'label',
+        { className: 'field' },
+        'Branch name',
+        el('input', {
+          name: 'branchName',
+          required: true,
+          value: name,
+          placeholder: 'KPHB Campus',
+        }),
+      ),
+      el(
+        'label',
+        { className: 'field' },
+        'Code',
+        el('input', { name: 'branchCode', required: true, value: code, placeholder: 'KPHB' }),
+      ),
+      el(
+        'button',
+        {
+          type: 'button',
+          ariaLabel: 'Remove this branch',
+          disabled: isFirst, // an organization has at least one
+          on: { click: () => row.remove() },
+        },
+        '✕',
+      ),
+    );
+    $('branches').append(row);
+    return row;
+  }
+
+  function clearSetup() {
+    $('setupForm').reset();
+    $('branches').replaceChildren();
+    addBranch();
+    $('setupResult').replaceChildren();
+  }
+
+  /** The organization of the sample run. */
+  function fillSetup() {
+    clearSetup();
+    const { admin, branches, ...organization } = sampleOf(CREATE).request.body;
+    const fields = setupFields();
+    for (const [name, value] of Object.entries(organization)) fields[name].value = value;
+    fields.adminName.value = admin.name;
+    fields.adminEmail.value = admin.email;
+    fields.adminPassword.value = admin.password;
+    $('branches').replaceChildren();
+    branches.forEach(addBranch);
+  }
+
+  /** The request body of the form; empty optional fields are left out. */
+  function setupBody() {
+    const fields = setupFields();
+    const body = {};
+    for (const name of [
+      'name',
+      'slug',
+      'code',
+      'type',
+      'contactName',
+      'contactEmail',
+      'contactPhone',
+    ])
+      if (fields[name].value.trim()) body[name] = fields[name].value.trim();
+    body.admin = {
+      name: fields.adminName.value.trim(),
+      email: fields.adminEmail.value.trim(),
+      password: fields.adminPassword.value,
+    };
+    body.branches = [...$('branches').children].map((row) => {
+      const [name, code] = row.querySelectorAll('input');
+      return { name: name.value.trim(), code: code.value.trim() };
+    });
+    return body;
+  }
+
+  const superAdmin = () => [...logins.values()].reverse().find((p) => p.kind === 'super_admin');
+
+  /** Says who creates the organization, or that a super admin must log in first. */
+  function drawSetupNeed() {
+    const admin = superAdmin();
+    $('setupNeed').hidden = !live || (!!admin && !admin.mustChange);
+    $('setupNeed').replaceChildren(
+      el(
+        'span',
+        { style: 'flex:1 1 200px' },
+        admin
+          ? 'Change the super admin’s temporary password first.'
+          : 'Only a super admin can add an organization. Log in first; what you typed here stays.',
+      ),
+      el(
+        'button',
+        {
+          type: 'button',
+          on: {
+            click: () => {
+              $('setup').close();
+              way = 'admin';
+              openLogin();
+            },
+          },
+        },
+        admin ? 'Change password' : 'Log in as super admin',
+      ),
+    );
+    $('setupCreate').disabled = !$('setupNeed').hidden;
+  }
+
+  async function createOrganization() {
+    if (!$('setupForm').reportValidity()) return;
+    const show = (...parts) => $('setupResult').replaceChildren(...parts);
+    const body = setupBody();
+    const modules = [...$('modules').querySelectorAll('input:checked')].map((box) => box.value);
+    if (!live) {
+      done.add(CREATE);
+      markMenu();
+      return show(
+        el('p', { className: 'msg' }, 'Nothing was sent. The API would get this request:'),
+        el(
+          'div',
+          { className: 'line POST' },
+          el('span', { className: 'verb' }, 'POST'),
+          el('span', { className: 'path' }, pathOf(CREATE)),
+        ),
+        jsonView(body),
+      );
+    }
+    $('setupCreate').disabled = true;
+    const { token } = superAdmin();
+    const res = await call('POST', pathOf(CREATE), body, token);
+    if (!res.ok) {
+      show(...[res.body.message].flat().map((text) => el('p', { className: 'msg err' }, text)));
+      $('setupCreate').disabled = false;
+      return;
+    }
+    learnFrom(CREATE, res.body);
+    const refused = [];
+    for (const moduleKey of modules) {
+      const path = `${pathOf(CREATE)}/${res.body.id}/modules/${moduleKey}`;
+      const switched = await call('PUT', path, { enabled: true }, token);
+      if (!switched.ok) refused.push(`${moduleKey}: ${[switched.body.message].flat().join('. ')}`);
+    }
+    if (modules.length && !refused.length) done.add(SWITCH_MODULE);
+    forgetUntouched();
+    draw();
+    const { name, admin } = res.body;
+    show(
+      el('p', { className: 'msg ok' }, `${name} is created. Its admin is ${admin.email}.`),
+      ...refused.map((text) => el('p', { className: 'msg err' }, `Not switched on, ${text}`)),
+      el(
+        'button',
+        {
+          type: 'button',
+          on: {
+            click: () => {
+              $('setup').close();
+              way = 'user';
+              Object.assign(typed, { email: admin.email, password: body.admin.password });
+              openLogin();
+            },
+          },
+        },
+        'Log in as this admin',
+      ),
+    );
+    $('setupCreate').disabled = false;
+    $('setupResult').scrollIntoView({ block: 'center' });
+  }
+
+  function prepareSetup() {
+    $('modules').append(
+      ...MODULES.map((name) =>
+        el(
+          'label',
+          {},
+          el('input', { type: 'checkbox', value: name, defaultChecked: true }),
+          name[0].toUpperCase() + name.slice(1),
+        ),
+      ),
+    );
+    $('related').append(
+      ...Object.entries(RELATED).map(([k, label]) =>
+        el(
+          'button',
+          {
+            on: {
+              click: () => {
+                $('setup').close();
+                openStep(
+                  k,
+                  data.flows.find((f) => f.id === 'platform'),
+                  true,
+                );
+              },
+            },
+          },
+          label,
+        ),
+      ),
+    );
+    clearSetup();
+    // The short name follows the name until it is typed by hand; codes are always capitals.
+    const fields = setupFields();
+    let ownSlug = false;
+    fields.slug.addEventListener('input', () => (ownSlug = !!fields.slug.value));
+    fields.name.addEventListener('input', () => {
+      if (!ownSlug)
+        fields.slug.value = fields.name.value
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 40);
+    });
+    $('setupForm').addEventListener('input', (e) => {
+      if (e.target.name === 'code' || e.target.name === 'branchCode')
+        e.target.value = e.target.value.toUpperCase();
+    });
+    $('addBranch').addEventListener('click', () => addBranch().querySelector('input').focus());
+    $('setupExample').addEventListener('click', fillSetup);
+    $('setupClear').addEventListener('click', () => ((ownSlug = false), clearSetup()));
+    $('setupCreate').addEventListener('click', createOrganization);
+    $('setupClose').addEventListener('click', () => $('setup').close());
+    // A click on the dark area around the popup closes it.
+    $('setup').addEventListener('click', (e) => e.target === $('setup') && $('setup').close());
+    $('setupOpen').addEventListener('click', () => {
+      showMenu(false);
+      if (!live && !setupFields().name.value) fillSetup();
+      drawSetupNeed();
+      $('setup').showModal();
+    });
   }
 
   // --- Moving around --------------------------------------------------------------------------------
@@ -1253,6 +1593,7 @@
     buildMenu();
     $('search').addEventListener('input', drawTree);
     $('pass').addEventListener('click', openLogin);
+    prepareSetup();
     $('open').addEventListener('click', () => showMenu(true));
     $('shade').addEventListener('click', () => showMenu(false));
     addEventListener('keydown', (e) => {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>EduPlatform API playground</title>
-<meta name="claude:search" content="Interactive API playground and reference for EduPlatform, a school and college management platform. A blackboard-green side menu holds 13 flows with their steps; log in once and the bearer token goes with every request. Like Swagger UI or Postman, arranged as step-by-step flows.">
+<meta name="claude:search" content="Interactive API playground and reference for EduPlatform, a school and college management platform. A blackboard-green side menu holds 13 flows with their steps; a popup sets up an organization; log in once and the bearer token goes with every request. Like Swagger UI or Postman, arranged as step-by-step flows.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600;700&display=swap">
 <!--
@@ -43,45 +43,48 @@ button:disabled{opacity:.5;cursor:default}
 .ok{color:var(--str);font-weight:500}
 
 /* The board: the side menu */
-.app{display:grid;grid-template-columns:352px minmax(0,1fr)}
-#menu{background:var(--board);color:var(--chalk);height:100vh;height:100dvh;position:sticky;top:0;display:flex;flex-direction:column}
+.app{display:grid;grid-template-columns:292px minmax(0,1fr)}
+#nav{position:sticky;top:0;z-index:4;height:60px;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--board);color:var(--chalk);border-bottom:1px solid var(--board-hit)}
+#nav :focus-visible{outline-color:var(--yellow)}
+#setupOpen{background:var(--yellow);border-color:var(--yellow);color:#1d1a08;font-weight:600;white-space:nowrap}
+#setupOpen:hover{background:#ffe685}
+#menu{background:var(--board);color:var(--chalk);height:calc(100vh - 60px);height:calc(100dvh - 60px);position:sticky;top:60px;display:flex;flex-direction:column}
 #menu :focus-visible{outline-color:var(--yellow)}
-.brand{padding:20px 20px 0;font-size:21px;font-weight:700;line-height:1.15}
-#pass{margin:16px 20px 0;background:#fdfcf6;color:#13231d;border:0;border-radius:10px;padding:22px 14px 12px;display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 12px;align-items:center;text-align:left;position:relative;line-height:1.25;flex:none}
+.brand{font-size:20px;font-weight:700;line-height:1.1;margin-right:auto;white-space:nowrap}
+#pass{background:#fdfcf6;color:#13231d;border:0;border-radius:6px;padding:4px 14px 4px 5px;display:flex;gap:10px;align-items:center;text-align:left;line-height:1.15;max-width:270px}
 #pass:hover{background:#fff}
-#pass::before{content:"";position:absolute;top:8px;left:50%;width:46px;height:7px;margin-left:-23px;border-radius:4px;background:var(--board)}
-#pass .face{width:44px;height:52px;border-radius:4px;background:#d9e6de;display:grid;place-items:center;font-size:19px;font-weight:700;color:#17402f}
-#pass b{display:block;font-weight:600;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#pass small{display:block;font-size:14px;color:#43564d;font-weight:400;overflow:hidden;text-overflow:ellipsis}
-.find{padding:16px 20px 12px;display:block}
+#pass .face{flex:none;width:32px;height:36px;border-radius:4px;background:#d9e6de;display:grid;place-items:center;font-size:15px;font-weight:700;color:#17402f}
+#pass b{display:block;font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pass small{display:block;font-size:13px;color:#43564d;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.find{padding:12px 12px 8px;display:block}.find input{height:38px;font-size:16px}
 .find input{background:var(--board-hit);border-color:var(--dust);color:var(--chalk)}
 .find input::placeholder{color:var(--dust);opacity:1}
-#tree{overflow-y:auto;flex:1;padding:0 12px 24px;scrollbar-width:thin;scrollbar-color:var(--dust) transparent;overscroll-behavior:contain}
+#tree{overflow-y:auto;flex:1;padding:0 8px 24px;scrollbar-width:thin;scrollbar-color:var(--dust) transparent;overscroll-behavior:contain}
 summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
-.flow>summary{display:grid;grid-template-columns:minmax(0,1fr) auto 12px;gap:10px;align-items:center;padding:10px 8px;min-height:46px;font-size:17px;font-weight:600;line-height:1.25;border-top:1px solid var(--board-hit);border-radius:4px}
-summary::after{content:"";width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s}
+.flow>summary{display:grid;grid-template-columns:minmax(0,1fr) auto 9px;gap:8px;align-items:center;padding:5px 8px;min-height:36px;font-size:15.5px;font-weight:600;line-height:1.2;border-radius:4px}
+summary::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s}
 details[open]>summary::after{transform:rotate(45deg)}
 #menu summary:hover,.end:hover{background:var(--board-hit)}
-.count{font-size:14px;font-weight:400;color:var(--dust);white-space:nowrap}
+.count{font-size:13px;font-weight:400;color:var(--dust);white-space:nowrap}
 .flow[open]>summary{color:var(--yellow)}
-.sub{font-size:15px;font-weight:500;color:var(--dust);margin:0;padding:6px 8px 4px 16px}
-.more>summary{display:flex;align-items:center;gap:10px;min-height:44px;border-radius:4px}
-.flow>.in{padding-bottom:14px}
+.sub{font-size:13.5px;font-weight:500;color:var(--dust);margin:0;padding:3px 8px 2px 14px}
+.more>summary{display:flex;align-items:center;gap:10px;min-height:30px;border-radius:4px}
+.flow>.in{padding-bottom:8px;margin-left:8px;border-left:1px solid var(--board-hit)}
 #tree ol,#tree ul{list-style:none;margin:0;padding:0}
-.end{display:grid;grid-template-columns:22px minmax(0,1fr);gap:0 8px;width:100%;text-align:left;border:0;padding:7px 8px 7px 14px;font-weight:400;font-size:16px;line-height:1.25;color:var(--chalk)}
-.end .n{color:var(--dust);font-size:15px;grid-row:span 2}
+.end{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:0 7px;align-items:baseline;width:100%;min-height:30px;text-align:left;border:0;padding:5px 8px;font-weight:400;font-size:15px;line-height:1.2;color:var(--chalk)}
+.end .n{color:var(--dust);font-size:13.5px}
 .done .end .n{color:var(--yellow);font-weight:700}
-.end small{font:12.5px/1.4 var(--mono);color:var(--dust);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.end small{font:11.5px/1 var(--mono)}
 .end small b{font-weight:600;color:#9fd5f0}.end .POST{color:var(--yellow)}.end .PUT,.end .PATCH{color:#f9b98d}.end .DELETE{color:#ffaca3}
 .end[aria-current=true],.end[aria-current=true]:hover{background:var(--page);color:var(--ink);font-weight:600}
-.end[aria-current=true] small,.end[aria-current=true] .n{color:var(--soft)}
+.end[aria-current=true] .n{color:var(--soft)}
 .end[aria-current=true] small b{color:var(--v,var(--get))}
 
 /* The desk: one step, or the login */
 .POST{--v:var(--post)}.PUT,.PATCH{--v:var(--put)}.DELETE{--v:var(--red)}.GET{--v:var(--get)}
 #side{min-height:100vh}
 .bar{display:flex;gap:10px 16px;flex-wrap:wrap;align-items:center;justify-content:flex-end;padding:12px clamp(16px,3vw,40px);border-bottom:1px solid var(--line)}
-#open{display:none}
+#open{display:none;border-color:var(--dust)}#open:hover{background:var(--board-hit)}
 #modeNote{font-size:15px;color:var(--soft);margin-right:auto;flex:1 1 300px}
 .mode{display:flex;flex-wrap:wrap}.mode button{border-radius:0;margin-right:-1px;font-size:16px;padding:0 14px}
 .mode button:first-child{border-radius:4px 0 0 4px}.mode button:last-child{border-radius:0 4px 4px 0;margin:0}
@@ -93,7 +96,7 @@ details[open]>summary::after{transform:rotate(45deg)}
 .path{overflow-wrap:anywhere;font-size:15px}
 .about{border-left:4px solid var(--yellow);padding-left:14px;margin:0 0 16px}
 .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;margin-top:24px;align-items:start}
-.pair>section+section{position:sticky;top:20px}
+.pair>section+section{position:sticky;top:80px}
 .with{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;background:var(--tint);border-radius:4px;padding:8px 8px 8px 12px;margin-bottom:14px;font-size:16px}
 .with p{flex:1 1 200px}.with code{overflow-wrap:anywhere;display:block;color:var(--soft)}
 .with button{background:var(--page)}.with select{flex:1 1 100%;order:1}
@@ -121,31 +124,56 @@ td code{overflow-wrap:anywhere}
 .token{word-break:break-all;white-space:pre-wrap;max-height:180px}
 footer{padding:0 clamp(16px,3vw,40px) 32px;font-size:15px;color:var(--soft)}
 #shade{display:none}
+
+/* Organization setup: the popup */
+dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--line);border-radius:10px;background:var(--page);color:var(--ink);overflow-y:auto;overscroll-behavior:contain}
+dialog::backdrop{background:rgb(4 20 13/.6)}
+.head{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;background:var(--board);color:var(--chalk);padding:2px 6px 2px 18px}
+.head h2{margin:0}.head button{border:0;padding:0;width:44px}.head button:hover{background:var(--board-hit)}
+#setupForm{padding:12px 18px 0}
+#setupResult{padding:0 18px}#setupResult:not(:empty){padding-bottom:12px}
+fieldset{border:0;padding:0;margin:0 0 4px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 12px}
+legend{font-size:16.5px;font-weight:700;padding:0 0 3px}legend small{font-weight:400;color:var(--soft);font-size:15px}
+.two{grid-column:span 2}#branches,#modules,#addBranch{grid-column:1/-1}#addBranch{justify-self:start}
+dialog .field{margin-bottom:8px;font-size:15px}dialog .field input,dialog .field select{height:36px;margin-top:2px;padding:0 10px}
+#setup :user-invalid{border-color:var(--red)}
+.branch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,110px) 44px;gap:0 10px;align-items:end}.branch button{margin-bottom:8px;padding:0;min-height:36px}#addBranch{min-height:36px;margin-bottom:6px}
+#modules{display:flex;flex-wrap:wrap;gap:0 18px}#modules label{display:flex;align-items:center;gap:7px;min-height:34px}
+#modules input{width:20px;height:20px;accent-color:var(--act)}
+.foot{position:sticky;bottom:0;background:var(--page);border-top:1px solid var(--line);margin:0;padding:8px 18px}
+.related{padding:8px 18px 10px;background:var(--tint);font-size:15px}.related span{display:block;color:var(--soft);margin-bottom:5px}
+#related{display:flex;flex-wrap:wrap;gap:6px}#related button{background:var(--page);min-height:32px;padding:0 10px;font-size:15px}
+td.ex{font-family:var(--mono);font-size:13px;overflow-wrap:anywhere}
 @media(max-width:1240px){.pair{grid-template-columns:minmax(0,1fr)}.pair>section+section{position:static}}
 @media(max-width:900px){
 .app{grid-template-columns:minmax(0,1fr)}
-#menu{position:fixed;inset:0 auto 0 0;width:min(352px,88vw);z-index:3;visibility:hidden;transform:translateX(-100%);transition:transform .2s,visibility .2s}
+#menu{position:fixed;top:60px;left:0;height:calc(100dvh - 60px);width:min(320px,88vw);z-index:3;visibility:hidden;transform:translateX(-100%);transition:transform .2s,visibility .2s}
 .menu-open #menu{visibility:visible;transform:none}
 .menu-open{overflow:hidden}
 .menu-open #shade{display:block;position:fixed;inset:0;z-index:2;border:0;border-radius:0;background:rgb(0 0 0/.5)}
-.bar{position:sticky;top:0;background:var(--page);z-index:1;justify-content:space-between;padding-block:8px}
-#open{display:block;background:var(--board);color:var(--chalk);border-color:var(--board);font-weight:600}
-#modeNote{order:3;flex-basis:100%;font-size:14.5px;line-height:1.3}
+#open{display:block}#modeNote{font-size:14.5px;line-height:1.3;flex-basis:180px}
 #desk{padding-top:18px}pre{max-height:none}}
+@media(pointer:coarse){.flow>summary,.more>summary,.end{min-height:44px;align-items:center}.find input,dialog .field input,dialog .field select{height:44px}#related button,.branch button,#addBranch,#modules label{min-height:44px}}
+@media(max-width:900px){#pass small{display:none}}
+@media(max-width:600px){#related{flex-wrap:nowrap;overflow-x:auto;margin-right:-18px;padding:3px 18px 4px 3px}#related button{flex:none}fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}#nav{gap:8px;padding:0 10px}#nav button{padding:0 10px;font-size:16px}#nav .brand{font-size:18px}.brand span,#pass b{display:none}#nav #pass{padding:4px}}
+@media(max-width:372px){#setupOpen span{display:none}#setupOpen{text-transform:capitalize}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
+<header id="nav">
+  <button id="open" aria-expanded="false" aria-controls="menu">Menu</button>
+  <div class="brand">EduPlatform<span> API playground</span></div>
+  <button id="setupOpen" aria-label="Organization setup"><span>Organization </span>setup</button>
+  <button id="pass"></button>
+</header>
 <div class="app">
 <nav id="menu" aria-label="Flows and endpoints">
-  <div class="brand">EduPlatform API playground</div>
-  <button id="pass"></button>
   <label class="find"><input id="search" type="search" placeholder="Find an endpoint, e.g. marks" aria-label="Find an endpoint" autocomplete="off"></label>
   <div id="tree"></div>
 </nav>
 <div id="side">
   <div class="bar">
-    <button id="open" aria-expanded="false" aria-controls="menu">Menu</button>
     <p id="modeNote">Loading the endpoints…</p>
     <div class="mode" role="group" aria-label="Where answers come from"><button id="sampleMode" aria-pressed="true">Recorded</button><button id="liveMode" aria-pressed="false" disabled>Live server</button></div>
   </div>
@@ -154,6 +182,33 @@ footer{padding:0 clamp(16px,3vw,40px) 32px;font-size:15px;color:var(--soft)}
 </div>
 <button id="shade" aria-label="Close the menu"></button>
 </div>
+<dialog id="setup" aria-labelledby="setupTitle">
+  <div class="head"><h2 id="setupTitle">Add an organization</h2><button id="setupClose" aria-label="Close">✕</button></div>
+  <div class="related" role="group" aria-label="Related actions"><span>Related actions</span><div id="related"></div></div>
+  <form id="setupForm" autocomplete="off">
+    <p id="setupNeed" class="with" hidden></p>
+    <fieldset><legend>Organization</legend>
+      <label class="field two">Name<input name="name" required placeholder="Sri Vidya Junior College"></label>
+      <label class="field">Type<select name="type"><option value="INTERMEDIATE">Intermediate</option><option value="SCHOOL">School</option><option value="DEGREE">Degree</option><option value="ENGINEERING">Engineering</option></select></label>
+      <label class="field">Code<input name="code" required maxlength="10" placeholder="SVJC"></label>
+      <label class="field two">Short name <small>lowercase letters, digits and dashes</small><input name="slug" required maxlength="40" placeholder="sri-vidya"></label>
+    </fieldset>
+    <fieldset><legend>Contact <small>optional</small></legend>
+      <label class="field">Person<input name="contactName" placeholder="K. Ramesh"></label>
+      <label class="field">Email<input name="contactEmail" type="email" placeholder="office@srividya.example"></label>
+      <label class="field">Phone<input name="contactPhone" type="tel" placeholder="9848012345"></label>
+    </fieldset>
+    <fieldset><legend>First admin</legend>
+      <label class="field">Name<input name="adminName" required placeholder="Lakshmi Prasad"></label>
+      <label class="field">Email<input name="adminEmail" type="email" required placeholder="admin@srividya.example"></label>
+      <label class="field">Temporary password<input name="adminPassword" required placeholder="Admin@12345"></label>
+    </fieldset>
+    <fieldset><legend>Branches</legend><div id="branches"></div><button type="button" id="addBranch">Add another branch</button></fieldset>
+    <fieldset><legend>Modules to switch on</legend><div id="modules"></div></fieldset>
+  </form>
+  <div id="setupResult" role="alert"></div>
+  <div class="acts foot"><button id="setupCreate" class="go">Create organization</button><button id="setupExample">Use example data</button><button id="setupClear">Clear</button></div>
+</dialog>
 <script src="playground.js"></script>
 </body>
 </html>

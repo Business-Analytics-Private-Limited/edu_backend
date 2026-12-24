@@ -584,6 +584,85 @@ function fieldsOf(schema, prefix = '', depth = 0) {
     ];
   });
 }
+
+/** Examples for query parameters the sample run did not use. */
+const PARAM_EXAMPLES = {
+  'GET /api/v1/super-admin/organizations search': 'vidya',
+  'GET /api/v1/students search': 'Aarav',
+  'GET /api/v1/users search': 'Lakshmi',
+  'GET /api/v1/public-exam-results search': '2658101234',
+  month: '2026-11',
+  mine: 'true',
+  period: '1',
+  from: '2026-11-01',
+  to: '2026-11-30',
+};
+/** Every value the sample run gave a query or path parameter: name -> value. */
+const usedValues = {};
+for (const [key, list] of Object.entries(samples))
+  for (const { request } of list) {
+    const [path, query = ''] = request.path.split('?');
+    for (const [name, value] of new URLSearchParams(query)) if (value) usedValues[name] ??= value;
+    const ofBody = request.body ?? {};
+    for (const name of ['classId', 'academicYearId', 'branchId', 'examTypeId'])
+      if (typeof ofBody[name] === 'string') usedValues[name] ??= ofBody[name];
+    if (key === 'PATCH /api/v1/exam-types/{id}') usedValues.examTypeIds ??= path.split('/').at(-1);
+  }
+const paramOf = (key) => (p) => ({
+  name: p.name,
+  in: p.in,
+  required: !!p.required,
+  note: p.description ?? '',
+  values: p.schema?.enum,
+  example:
+    p.schema?.enum?.[0] ??
+    PARAM_EXAMPLES[`${key} ${p.name}`] ??
+    usedValues[p.name] ??
+    PARAM_EXAMPLES[p.name],
+});
+
+/** Two lists were empty in the sample run: a row written by hand, as the service answers it. */
+const BY_HAND = {
+  'GET /api/v1/attendance/alerts': {
+    id: '01a2a719-d001-7a10-8c11-2f6b7c8d9e01',
+    organizationId: '01a2a718-b93d-7713-8f7c-44f221b44b8c',
+    branchId: '01a2a718-b9c8-7f83-85d1-883036837c78',
+    studentId: '01a2a719-bca7-7203-b7c1-2d28b3bae576',
+    studentName: 'Anil Kumar',
+    month: '2026-11',
+    percentage: 68.2,
+    threshold: 75,
+    channel: 'APP',
+    recipient: null,
+    message:
+      "Anil Kumar's attendance over the last 30 days is 68.2% (below 75%). Please contact the school.",
+    status: 'SENT',
+    createdAt: '2026-12-01T03:30:00.000Z',
+  },
+  'GET /api/v1/attendance/devices/{id}/polls': {
+    id: '01a2a719-d002-7a10-8c11-2f6b7c8d9e02',
+    organizationId: '01a2a718-b93d-7713-8f7c-44f221b44b8c',
+    branchId: '01a2a718-b9c8-7f83-85d1-883036837c78',
+    deviceId: '01a2a719-c3c7-74f3-91bb-f985eb568e19',
+    polledAt: '2026-12-01T03:30:00.000Z',
+    ok: true,
+    httpStatus: 200,
+    durationMs: 184,
+    message: null,
+    punchCount: 12,
+    lastPunchAt: '2026-12-01T03:28:41.000Z',
+  },
+};
+/** The recorded samples; an empty list gets its row, marked byHand. */
+function samplesOf(key) {
+  const row = BY_HAND[key];
+  return (samples[key] ?? []).map((sample) =>
+    row && Array.isArray(sample.response.body) && !sample.response.body.length
+      ? { ...sample, byHand: true, response: { ...sample.response, body: [row] } }
+      : sample,
+  );
+}
+
 const playground = {
   flows: FLOWS,
   // The day of the sample run and the names behind its ids, to fill in a live server's own.
@@ -601,9 +680,9 @@ const playground = {
           note: info?.comment ?? '',
           params: (op.parameters ?? [])
             .filter((p) => p.in === 'path' || p.in === 'query')
-            .map((p) => ({ name: p.name, in: p.in, required: !!p.required })),
+            .map(paramOf(key)),
           fields: fieldsOf(json),
-          samples: samples[key] ?? [],
+          samples: samplesOf(key),
         },
       ];
     }),
