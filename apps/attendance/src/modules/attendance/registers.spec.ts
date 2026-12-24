@@ -518,6 +518,66 @@ describe('bulk marking', () => {
   });
 });
 
+describe('a bandh day', () => {
+  const branchAdmin = staff(
+    ['attendance.record.view', 'attendance.calendar.update', 'attendance.record.unlock'],
+    { branchId: BRANCH },
+  );
+  const planner = staff(['attendance.record.view', 'attendance.calendar.update']);
+  const bandh = (date: string, reason?: string) => ({ branchId: BRANCH, date, reason });
+
+  it('marks who has no mark as HOLIDAY and keeps the marks already made', async () => {
+    const { service, db } = setup();
+    await service.mark(
+      ORG,
+      {
+        classId: SECTION_A,
+        date: TODAY,
+        entries: [
+          { studentId: 'ravi', status: 'PRESENT' },
+          { studentId: 'sita', status: 'ABSENT' },
+        ],
+      } as never,
+      teacher,
+    );
+    expect(await service.markBandhDay(ORG, bandh(TODAY, 'City bandh'), branchAdmin)).toEqual({
+      markedHoliday: 1,
+    });
+    const marks = Object.fromEntries(
+      db.rows.attendanceRecord.map((r) => [r.studentId as string, r.status]),
+    );
+    expect(marks).toEqual({ ravi: 'PRESENT', sita: 'ABSENT', anil: 'HOLIDAY' });
+  });
+
+  it('is not for teachers, nor for another branch', async () => {
+    const { service } = setup();
+    await expect(service.markBandhDay(ORG, bandh(TODAY), teacher)).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      service.markBandhDay(ORG, { ...bandh(TODAY), branchId: OTHER_BRANCH }, branchAdmin),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('follows the lock and refuses a future day', async () => {
+    const { service, db } = setup();
+    const locked = '2026-11-20';
+    await expect(service.markBandhDay(ORG, bandh(locked, 'Bandh'), planner)).rejects.toThrow(
+      'locked',
+    );
+    await expect(service.markBandhDay(ORG, bandh(locked), branchAdmin)).rejects.toThrow(
+      'Give a reason',
+    );
+    await expect(service.markBandhDay(ORG, bandh('2026-12-04'), branchAdmin)).rejects.toThrow(
+      'future',
+    );
+    expect(db.rows.attendanceRecord ?? []).toEqual([]);
+    expect(await service.markBandhDay(ORG, bandh(locked, 'Bandh'), branchAdmin)).toEqual({
+      markedHoliday: 3,
+    });
+  });
+});
+
 describe('history, daily summary and reports', () => {
   it("lists every version of a student's day", async () => {
     const env = setup();

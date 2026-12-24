@@ -7,6 +7,7 @@
  *   GET  /api/v1/attendance/roster?classId=&date=&period=          attendance.record.view
  *   POST /api/v1/attendance/markings                               attendance.record.mark (+ .correct / .unlock)
  *   POST /api/v1/attendance/markings/bulk                          attendance.record.mark
+ *   POST /api/v1/attendance/bandh                                  attendance.calendar.update (+ .unlock)
  *   GET  /api/v1/attendance/history?studentId=&date=&period=       attendance.record.view
  *   GET  /api/v1/attendance/daily-summary?branchId=&date=          attendance.record.view
  *   GET  /api/v1/attendance/section-report?classId=&from=&to=      attendance.report.view
@@ -40,6 +41,7 @@ import {
   BulkMarkDto,
   DailySummaryQuery,
   HistoryQuery,
+  MarkBandhDto,
   MarkSectionDto,
   RangeQuery,
   RosterQuery,
@@ -118,23 +120,14 @@ export class AttendanceController {
   }
 
   @Post('attendance/bandh')
-  @RequirePermission('attendance.record.mark')
+  @RequirePermission('attendance.calendar.update')
   @HttpCode(200)
   markBandh(
     @OrganizationId() organizationId: string,
-    @Body() body: { branchId: string; date: string; reason?: string },
+    @Body() body: MarkBandhDto,
     @CurrentUser() user: CurrentUserType,
   ) {
-    if (!body?.branchId || !body?.date) {
-      throw new BadRequestException('branchId and date are required');
-    }
-    return this.attendance.markBandhDay(
-      organizationId,
-      body.branchId,
-      body.date,
-      body.reason?.trim() || 'Bandh / Holiday',
-      user,
-    );
+    return this.attendance.markBandhDay(organizationId, body, user);
   }
 
   @Get('attendance/section-report')

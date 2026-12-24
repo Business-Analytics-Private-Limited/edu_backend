@@ -39,6 +39,7 @@ import {
   BulkMarkDto,
   DailySummaryQuery,
   HistoryQuery,
+  MarkBandhDto,
   MarkSectionDto,
   RangeQuery,
   SectionReportQuery,
@@ -441,22 +442,42 @@ export class AttendanceService {
   /**
    * Marks a day as Bandh / Holiday for a branch: preserves existing Present/biometric marks
    * and marks all remaining unmarked students as `HOLIDAY` (so their attendance % is unaffected).
+   * It decides the day for a whole branch, so it takes the right to set the branch's working days
+   * (not just to mark a register), and it follows the lock like every other mark.
    */
-  markBandhDay(
-    organizationId: string,
-    branchId: string,
-    dateStr: string,
-    reason: string,
-    actor: CurrentUser,
-  ) {
+  markBandhDay(organizationId: string, dto: MarkBandhDto, actor: CurrentUser) {
+    const { branchId, date: dateStr } = dto;
+    const reason = dto.reason?.trim() || 'Bandh / Holiday';
     return this.prisma.forOrganization(
       organizationId,
       async (db) => {
         const branch = await this.academic.branch(organizationId, branchId);
-        assertCan(actor, 'attendance.record.mark', { branchId: branch.id });
+        const place = { branchId: branch.id };
+        assertCan(actor, 'attendance.calendar.update', place);
+        await assertBranchInUse(this.academic, organizationId, branch.id);
         const date = this.day(dateStr);
+        const { timeZone, lockDays } = await this.settings.effective(db, organizationId, branch.id);
+        const today = todayIn(timeZone);
+        if (dateStr > today) {
+          throw new BadRequestException(
+            'This day is in the future: add it to the working days as a holiday instead',
+          );
+        }
+        if (dateStr < daysBefore(today, lockDays)) {
+          if (!can(actor, 'attendance.record.unlock', place)) {
+            throw new BadRequestException(
+              `Days more than ${lockDays} day(s) back are locked; an admin can unlock them`,
+            );
+          }
+          if (!dto.reason?.trim()) {
+            throw new BadRequestException('Give a reason for changing a locked day');
+          }
+        }
         const year = await this.academic.yearOn(organizationId, date);
         if (!year) throw new BadRequestException('No academic year for this date');
+        if (year.status === 'CLOSED') {
+          throw new BadRequestException(`The academic year ${year.name} is closed`);
+        }
         const sections = await this.academic.sectionsOf(organizationId, branch.id);
         let markedHoliday = 0;
         for (const section of sections) {
@@ -482,13 +503,13 @@ export class AttendanceService {
                 date,
                 period: 0,
                 status: 'HOLIDAY' as AttendanceStatus,
-                remark: reason || 'Bandh / Holiday',
+                remark: reason,
                 source: 'MANUAL',
                 inTime: null,
                 outTime: null,
               },
               undefined,
-              reason || 'Bandh / Holiday',
+              reason,
             );
             markedHoliday++;
           }
@@ -498,7 +519,7 @@ export class AttendanceService {
           entity: 'attendance_working_day',
           entityId: branch.id,
           branchId: branch.id,
-          details: { date: dateStr, reason: reason || 'Bandh / Holiday', markedHoliday },
+          details: { date: dateStr, reason, markedHoliday },
         });
         return { markedHoliday };
       },

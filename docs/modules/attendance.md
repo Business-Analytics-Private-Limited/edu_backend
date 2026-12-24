@@ -20,7 +20,7 @@
 - **Devices.** Add a device to a branch and copy its key (shown once), or use its serial number for ZKTeco / eSSL. Map each device user id to a student or a staff member. Punches become attendance using the shift's rules; unmapped punches wait. Punches closer together than `duplicateWindowMinutes` (default 5) count once. In period mode a punch marks the periods it falls in (up to 15 minutes before the start, late after the period's grace minutes; breaks and lunch don't count).
 - **Devices the server reads (PULL).** Some devices don't send punches: give their address (`pullUrl`), user and password, and protocol (`SOAP_XML` or `JSON_REST`). The server reads them every 5 minutes; each try is kept (`/devices/:id/polls`). With `autoMapByAdmissionNo`, a device user id that equals an admission number is mapped by itself; it is on for a new PULL device unless switched off, and off for devices that push. Leave it off where staff numbers can equal admission numbers.
 - **Punch archive.** Raw punches older than 30 days (`PUNCH_RETENTION_DAYS`) move from the database to one file per day (`storage/punches/<organization>/<day>.jsonl`); the attendance they made stays. Days that aren't locked yet are never archived, so a punch arriving late is counted with the day's other punches. Punches waiting for a mapping stay until someone maps them. The device logs screen reads both.
-- **Bandh.** Marks a branch's day as HOLIDAY for every student without a mark; marks already made stay. HOLIDAY doesn't count in the percentage. A holiday can allow biometric (`allowBiometric`, `allowBiometricOnHoliday`): who punches is Present, their section is HOLIDAY.
+- **Bandh.** Marks a branch's day as HOLIDAY for every student without a mark; marks already made stay. It is for whoever sets the branch's working days (branch admin, principal), and follows the lock: a locked day needs `attendance.record.unlock` and a reason. HOLIDAY doesn't count in the percentage. A holiday can allow biometric (`allowBiometric`, `allowBiometricOnHoliday`): who punches is Present, their section is HOLIDAY.
 - **Alerts.** Students under the threshold get one alert per channel per month (APP now; SMS and email are recorded until providers are chosen).
 - **Reports.** Daily, monthly register, student %, class summary, staff, defaulters, each downloadable as CSV, Excel or PDF.
 - **Dashboards.** Each user sees the widgets their permissions allow (today's students, the trend, staff, their own check-in, pending leave, defaulters, devices). The super admin sees counts per organization, without names.
@@ -33,7 +33,7 @@
 | GET | `/attendance/roster?classId=&date=&period=` | `attendance.record.view` |
 | POST | `/attendance/markings` | `attendance.record.mark` (+ `.correct` for a past day, `.unlock` after the lock) |
 | POST | `/attendance/markings/bulk` | `attendance.record.mark` |
-| POST | `/attendance/bandh` — `{ branchId, date, reason? }` | `attendance.record.mark` |
+| POST | `/attendance/bandh` — `{ branchId, date, reason? }` | `attendance.calendar.update` (+ `attendance.record.unlock` after the lock) |
 | GET | `/attendance/history?studentId=&date=&period=` | `attendance.record.view` |
 | GET | `/attendance/daily-summary?branchId=&date=` | `attendance.record.view` |
 | GET | `/attendance/section-report?classId=&from=&to=` | `attendance.report.view` |
