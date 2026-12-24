@@ -88,7 +88,10 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
     this.autoSyncTimer = setInterval(() => void this.runAutoPullEverywhere(), intervalMs);
     this.logger.log(`Automatic PULL biometric sync enabled (every ${intervalMs / 1000}s)`);
     setTimeout(() => void this.punches.archivePastPunchesEverywhere(), 10_000);
-    this.archiveTimer = setInterval(() => void this.punches.archivePastPunchesEverywhere(), 60 * 60_000);
+    this.archiveTimer = setInterval(
+      () => void this.punches.archivePastPunchesEverywhere(),
+      60 * 60_000,
+    );
   }
 
   onModuleDestroy() {
@@ -152,7 +155,9 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
           pullUrl: dto.pullUrl?.trim() || null,
           apiUsername: dto.apiUsername?.trim() || null,
           apiPasswordEnc: dto.apiPassword ? encryptDeviceSecret(dto.apiPassword) : null,
-          adapterConfig: dto.adapterConfig ? (dto.adapterConfig as Prisma.InputJsonValue) : undefined,
+          adapterConfig: dto.adapterConfig
+            ? (dto.adapterConfig as Prisma.InputJsonValue)
+            : undefined,
           autoMapByAdmissionNo: dto.autoMapByAdmissionNo ?? syncMode === 'PULL',
         },
       });
@@ -161,7 +166,13 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
         entity: 'attendance_device',
         entityId: device.id,
         branchId: dto.branchId,
-        details: { name: dto.name, serialNo: dto.serialNo, kind: dto.kind, syncMode, protocol: device.protocol },
+        details: {
+          name: dto.name,
+          serialNo: dto.serialNo,
+          kind: dto.kind,
+          syncMode,
+          protocol: device.protocol,
+        },
       });
       return { ...withoutKey(device), deviceKey: `${device.id}.${secret}` };
     });
@@ -181,7 +192,11 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
             ? { apiPasswordEnc: apiPassword ? encryptDeviceSecret(apiPassword) : null }
             : {}),
           ...(adapterConfig !== undefined
-            ? { adapterConfig: adapterConfig ? (adapterConfig as Prisma.InputJsonValue) : Prisma.JsonNull }
+            ? {
+                adapterConfig: adapterConfig
+                  ? (adapterConfig as Prisma.InputJsonValue)
+                  : Prisma.JsonNull,
+              }
             : {}),
         },
       });

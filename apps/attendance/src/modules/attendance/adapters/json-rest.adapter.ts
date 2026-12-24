@@ -13,10 +13,31 @@ import {
   type PullDeviceConfig,
 } from './biometric-adapter.interface';
 
-const USER_FIELDS = ['deviceUserId', 'admNo', 'adm_no', 'admissionNo', 'empCode', 'userId', 'UserID', 'pin'];
-const TIME_FIELDS = ['punchedAt', 'punchTime', 'punch_time', 'timestamp', 'LogDate', 'dateTime', 'time'];
+const USER_FIELDS = [
+  'deviceUserId',
+  'admNo',
+  'adm_no',
+  'admissionNo',
+  'empCode',
+  'userId',
+  'UserID',
+  'pin',
+];
+const TIME_FIELDS = [
+  'punchedAt',
+  'punchTime',
+  'punch_time',
+  'timestamp',
+  'LogDate',
+  'dateTime',
+  'time',
+];
 
-function pickField(row: Record<string, unknown>, preferred: string | undefined, fallbacks: string[]): string {
+function pickField(
+  row: Record<string, unknown>,
+  preferred: string | undefined,
+  fallbacks: string[],
+): string {
   if (preferred && row[preferred] !== undefined && row[preferred] !== null) {
     return String(row[preferred]).trim();
   }
@@ -49,7 +70,9 @@ export class JsonRestAdapter implements BiometricAdapter {
     if (authType === 'bearer' && device.apiPassword) {
       headers.Authorization = `Bearer ${device.apiPassword}`;
     } else if (authType === 'basic' && (device.apiUsername || device.apiPassword)) {
-      const token = Buffer.from(`${device.apiUsername ?? ''}:${device.apiPassword ?? ''}`).toString('base64');
+      const token = Buffer.from(`${device.apiUsername ?? ''}:${device.apiPassword ?? ''}`).toString(
+        'base64',
+      );
       headers.Authorization = `Basic ${token}`;
     }
 

@@ -1179,7 +1179,7 @@ async function main() {
     },
   });
   await call('POST /api/v1/attendance/leave-requests/{id}/approve', {
-    as: raviToken,
+    as: admin,
     params: { id: staffLeave.id },
     body: { note: 'Approved. Arrange a substitute.' },
   });
@@ -1269,7 +1269,20 @@ async function main() {
     body: { branchId: KPHB, name: 'Old', serialNo: 'OLD-1', kind: 'FACE' },
   });
   await call('DELETE /api/v1/attendance/devices/{id}', { as: admin, params: { id: oldDevice.id } });
-  void iclock;
+  await call('GET /api/v1/attendance/devices/{id}/polls', { as: admin, params: { id: iclock.id } });
+  await call('GET /api/v1/attendance/devices/logs-status', {
+    as: admin,
+    query: { branchId: KPHB },
+  });
+  await call('GET /api/v1/attendance/punches/archive-days', {
+    as: admin,
+    query: { branchId: KPHB },
+  });
+  // A bandh at the other branch: whoever has no mark that day becomes HOLIDAY.
+  await call('POST /api/v1/attendance/bandh', {
+    as: admin,
+    body: { branchId: AMP, date: YESTERDAY, reason: 'Statewide bandh' },
+  });
 
   // Import.
   const admissionNos = Object.fromEntries(

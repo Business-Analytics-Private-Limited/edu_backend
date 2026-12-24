@@ -45,6 +45,7 @@ DELETE /api/v1/super-admin/organizations/{id}/branches/{branchId}|Delete an unus
 GET /api/v1/attendance/dashboard|Attendance dashboard for the user's role
 GET /api/v1/attendance/roster|Students of a section with their marks for a day
 POST /api/v1/attendance/markings|Mark a section's attendance
+POST /api/v1/attendance/bandh|Mark a bandh: students without a mark that day become HOLIDAY
 POST /api/v1/attendance/markings/bulk|Mark several sections with one status
 GET /api/v1/attendance/history|Every version of a student's mark for a day
 GET /api/v1/attendance/daily-summary|A branch's attendance for a day, per section
@@ -62,6 +63,9 @@ POST /api/v1/attendance/devices|Register a biometric device (its key is shown on
 PATCH /api/v1/attendance/devices/{id}|Edit a device
 POST /api/v1/attendance/devices/{id}/new-key|Issue a new device key (the old one stops)
 DELETE /api/v1/attendance/devices/{id}|Delete a device
+GET /api/v1/attendance/devices/{id}/polls|Last times the server read a PULL device
+GET /api/v1/attendance/devices/logs-status|Has anything new arrived from a branch's devices?
+GET /api/v1/attendance/punches/archive-days|Past days whose punches are archived, and the last working day
 GET /api/v1/attendance/device-users|List device user ids mapped to people
 POST /api/v1/attendance/device-users|Map a device user id to a student or staff member
 DELETE /api/v1/attendance/device-users/{id}|Remove a mapping

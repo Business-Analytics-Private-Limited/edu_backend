@@ -213,6 +213,7 @@ export const FLOWS = [
       'GET ~/attendance/reports/{kind}',
     ],
     also: [
+      'POST ~/attendance/bandh',
       'GET ~/attendance/dashboard',
       'GET ~/attendance/history',
       'GET ~/attendance/section-report',
@@ -245,8 +246,10 @@ export const FLOWS = [
     title: 'Staff check-in and leave',
     who: 'Staff, branch admin',
     about:
-      'Staff check in and out themselves and ask for leave; the branch admin sees the day’s staff register and approves or rejects the requests.',
+      'A staff member of a branch logs in (the live server mode uses Ravi Kumar from flow 4), checks in and out and asks for leave; an admin sees the day’s staff register and approves or rejects the requests.',
     steps: [
+      'POST ~/auth/login',
+      'POST ~/auth/change-password',
       'POST ~/attendance/staff/check-in',
       'POST ~/attendance/staff/check-out',
       'GET ~/attendance/staff/me',
@@ -264,13 +267,14 @@ export const FLOWS = [
       'PATCH ~/attendance/shifts/{id}',
       'DELETE ~/attendance/shifts/{id}',
     ],
+    fill: { 'POST ~/auth/login': { email: 'ravi@srividya.example', password: 'Welcome@123' } },
   },
   {
     id: 'devices',
     title: 'Connect a biometric device',
     who: 'Branch admin, the device',
     about:
-      'Register the device at a branch, map each device user to a student or staff member, then punches arrive by themselves and become attendance.',
+      'Register the device at a branch, map each device user to a student or staff member, then punches arrive by themselves and become attendance. A device can also be read by the server (syncMode PULL with its address): every 5 minutes, SOAP/XML or JSON.',
     steps: [
       'POST ~/attendance/devices',
       'POST ~/attendance/device-users',
@@ -281,6 +285,9 @@ export const FLOWS = [
       'GET ~/attendance/devices',
       'PATCH ~/attendance/devices/{id}',
       'POST ~/attendance/devices/{id}/new-key',
+      'GET ~/attendance/devices/{id}/polls',
+      'GET ~/attendance/devices/logs-status',
+      'GET ~/attendance/punches/archive-days',
       'DELETE ~/attendance/devices/{id}',
       'GET ~/attendance/device-users',
       'DELETE ~/attendance/device-users/{id}',

@@ -115,9 +115,7 @@ export class SoapWebApiAdapter implements BiometricAdapter {
     // WEBAPIService returns HTTP 200 even when its internal DB is down, with an error string
     // instead of "Logs Count:N" or empty string.
     const ok =
-      httpStatus === 200 &&
-      hasReply &&
-      (apiMessage === '' || /^Logs Count:/i.test(apiMessage));
+      httpStatus === 200 && hasReply && (apiMessage === '' || /^Logs Count:/i.test(apiMessage));
 
     const punches: BiometricPunchPayload[] = [];
     const dataMatch = rawXml.match(dataRe);

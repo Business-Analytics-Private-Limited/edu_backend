@@ -4,6 +4,9 @@
  * ignored days, the merge rule), punches waiting for a mapping, and the device API.
  * "Today" is Thursday 2026-12-03 in India.
  */
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import type { AuditService } from '@app/common/audit/audit.service';
 import type { IdentityClient } from '@app/common/clients/identity.client';
@@ -82,7 +85,19 @@ function setup() {
     world.academic,
     adapters,
   );
-  return { world, db, prisma, audit, students, identity, settings, punches, devices, soap, jsonRest };
+  return {
+    world,
+    db,
+    prisma,
+    audit,
+    students,
+    identity,
+    settings,
+    punches,
+    devices,
+    soap,
+    jsonRest,
+  };
 }
 
 const gate = { branchId: BRANCH, name: 'Gate', serialNo: 'SN-1', kind: 'FINGERPRINT' };
@@ -503,7 +518,13 @@ describe('Biometric Pull Adapters & Auto-Mapping', () => {
   it('auto-maps deviceUserId by Student.admissionNo when autoMapByAdmissionNo is enabled', async () => {
     const env = setup();
     env.students.byAdmissionNos.mockResolvedValue([
-      { id: 'ravi', fullName: 'Ravi Kumar', admissionNo: 'A101', branchId: BRANCH, status: 'ACTIVE' },
+      {
+        id: 'ravi',
+        fullName: 'Ravi Kumar',
+        admissionNo: 'A101',
+        branchId: BRANCH,
+        status: 'ACTIVE',
+      },
     ] as never);
     const created = await env.devices.create(
       ORG,
@@ -531,7 +552,13 @@ describe('Biometric Pull Adapters & Auto-Mapping', () => {
   it('automatically polls active PULL devices via runAutoPullEverywhere without manual Sync now', async () => {
     const env = setup();
     env.students.byAdmissionNos.mockResolvedValue([
-      { id: 'ravi', fullName: 'Ravi Kumar', admissionNo: 'A101', branchId: BRANCH, status: 'ACTIVE' },
+      {
+        id: 'ravi',
+        fullName: 'Ravi Kumar',
+        admissionNo: 'A101',
+        branchId: BRANCH,
+        status: 'ACTIVE',
+      },
     ] as never);
     const created = await env.devices.create(
       ORG,
@@ -553,7 +580,9 @@ describe('Biometric Pull Adapters & Auto-Mapping', () => {
     });
     const registryMock = { get: () => ({ protocol: 'SOAP_XML', pullLogs: pullSpy }) };
     const tenantMock = { organizationIds: jest.fn().mockResolvedValue([ORG]) };
-    const autoDevices = new (env.devices.constructor as new (...args: unknown[]) => typeof env.devices)(
+    const autoDevices = new (
+      env.devices.constructor as new (...args: unknown[]) => typeof env.devices
+    )(
       env.prisma,
       env.audit,
       env.students,
@@ -578,9 +607,6 @@ describe('Biometric Pull Adapters & Auto-Mapping', () => {
   });
 
   it('archives past-day raw punches to server files and keeps only recent punches in DB', async () => {
-    const { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } = require('node:fs');
-    const { tmpdir } = require('node:os');
-    const { join } = require('node:path');
     const { db, punches, device } = await withDevice();
     const yesterday = new Date(Date.now() - 2 * 86_400_000);
     const today = new Date();
@@ -639,11 +665,21 @@ describe('Biometric Pull Adapters & Auto-Mapping', () => {
 
     // Same poll outcome does not bump version again after initial record
     expect(
-      logs.recordPoll('dev-1', BRANCH, { ok: true, message: 'OK', punchCount: 0, polledAt: new Date() }),
+      logs.recordPoll('dev-1', BRANCH, {
+        ok: true,
+        message: 'OK',
+        punchCount: 0,
+        polledAt: new Date(),
+      }),
     ).toBe(true);
     const v1 = logs.getStatus(BRANCH).version;
     expect(
-      logs.recordPoll('dev-1', BRANCH, { ok: true, message: 'OK', punchCount: 0, polledAt: new Date() }),
+      logs.recordPoll('dev-1', BRANCH, {
+        ok: true,
+        message: 'OK',
+        punchCount: 0,
+        polledAt: new Date(),
+      }),
     ).toBe(false);
     expect(logs.getStatus(BRANCH).version).toBe(v1);
 

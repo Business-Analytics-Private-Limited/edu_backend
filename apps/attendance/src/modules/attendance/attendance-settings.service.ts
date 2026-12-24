@@ -99,7 +99,10 @@ export class AttendanceSettingsService {
         | 'allowBiometricOnHoliday',
     >(
       key: K,
-    ) => (branch as Record<string, unknown> | undefined)?.[key] ?? (org as Record<string, unknown> | undefined)?.[key] ?? DEFAULTS[key];
+    ) =>
+      (branch as Record<string, unknown> | undefined)?.[key] ??
+      (org as Record<string, unknown> | undefined)?.[key] ??
+      DEFAULTS[key];
     const channels = branch?.alertChannels.length
       ? branch.alertChannels
       : org?.alertChannels.length

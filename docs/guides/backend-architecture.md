@@ -127,7 +127,7 @@ Settings (`.env`, see `.env.example`): `DATABASE_URL` / `DIRECT_DATABASE_URL` na
 
 Every feature has an **isolation test**: data of organization A is invisible from organization B, and a branch admin can't reach another branch.
 
-Today: 698 unit tests (98 % of lines) and 211 end-to-end tests pass.
+Today: 704 unit tests (96 % of lines) and 211 end-to-end tests pass.
 
 ## 8. Upgrading an installation from the single database
 

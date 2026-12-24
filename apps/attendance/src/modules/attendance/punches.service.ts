@@ -456,12 +456,10 @@ export class PunchesService {
   ): Promise<{ archived: number }> {
     const org = await this.tenant.organization(organizationId);
     const timeZone = org?.timeZone ?? 'Asia/Kolkata';
-    const retentionDays = Math.max(
-      1,
-      Number(process.env.PUNCH_RETENTION_DAYS ?? 1) || 1,
-    );
+    const retentionDays = Math.max(1, Number(process.env.PUNCH_RETENTION_DAYS ?? 1) || 1);
     const today = todayIn(timeZone);
-    const cutoffDay = retentionDays > 1 ? isoDayOf(addDays(parseDay(today)!, -(retentionDays - 1))) : today;
+    const cutoffDay =
+      retentionDays > 1 ? isoDayOf(addDays(parseDay(today)!, -(retentionDays - 1))) : today;
     const before = cutoff ?? atLocalTime(cutoffDay, '00:00:00', timeZone);
 
     return this.prisma.forOrganization(organizationId, async (db) => {
@@ -504,7 +502,9 @@ export class PunchesService {
       for (const branchId of new Set(oldPunches.map((p) => p.branchId))) {
         this.deviceLogs?.markUpdated(branchId);
       }
-      this.logger.log(`Archived ${oldPunches.length} past punches for org ${organizationId} to ${orgDir}`);
+      this.logger.log(
+        `Archived ${oldPunches.length} past punches for org ${organizationId} to ${orgDir}`,
+      );
       return { archived: oldPunches.length };
     });
   }

@@ -1,335 +1,339 @@
 {
   "recordedOn": "2026-12-24",
   "records": {
-    "01a2a70e-6650-7fd0-81e2-5da349bc8595": {
+    "01a2a718-b93d-7713-8f7c-44f221b44b8c": {
       "code": "SVJC",
       "name": "Sri Vidya Junior College"
     },
-    "01a2a70e-678e-74e1-995d-b159eeaffec5": {
+    "01a2a718-ba31-7781-9819-2a7684cd88d8": {
       "code": "DSNR",
       "name": "Dilsukhnagar Campus"
     },
-    "01a2a70e-6c45-7281-813f-813ef8901968": {
+    "01a2a718-be3f-73d1-9152-2955f2300554": {
       "name": "Half-yearly"
     },
-    "01a2a70e-6b0d-73d3-a13b-090cb52a69c3": {
+    "01a2a718-bd28-7451-8a25-f4fa7f97fd25": {
       "code": "A",
       "name": "A",
-      "parentId": "01a2a70e-6ac2-7d32-8c4e-16b7ee234428",
-      "branchId": "01a2a70e-689a-71c3-9b1e-0eb1ecb6bda9",
+      "parentId": "01a2a718-bcec-7210-9307-73446b113cca",
+      "branchId": "01a2a718-baea-7ed3-9002-4d92fc20dd79",
       "level": 2
     },
-    "01a2a70e-6ac2-7d32-8c4e-16b7ee234428": {
+    "01a2a718-bcec-7210-9307-73446b113cca": {
       "code": "C3",
       "name": "Class 3",
       "level": 1
     },
-    "01a2a70e-689a-71c3-9b1e-0eb1ecb6bda9": {
+    "01a2a718-baea-7ed3-9002-4d92fc20dd79": {
       "code": "MAIN",
       "name": "Main"
     },
-    "01a2a70e-6b63-7c40-a9c3-46c8b141da00": {
+    "01a2a718-bd76-7a81-bac4-9539648a3f60": {
       "admissionNo": "LF-101",
-      "branchId": "01a2a70e-689a-71c3-9b1e-0eb1ecb6bda9"
+      "branchId": "01a2a718-baea-7ed3-9002-4d92fc20dd79"
     },
-    "01a2a70e-682c-7df1-ae8d-eba40926c605": {
+    "01a2a718-ba7f-7810-a1af-e68e35811399": {
       "code": "LFHS",
       "name": "Little Flower High School"
     },
-    "01a2a70e-70c1-7683-a29f-7d76f97d9ff9": {
+    "01a2a718-c284-7170-9a54-2bfc4dcc12a0": {
       "code": "BSC",
       "name": "B.Sc",
       "level": 1
     },
-    "01a2a70e-70d1-72b0-b931-bf6d412a91c1": {
+    "01a2a718-c291-7cd2-8841-ec3daf76d466": {
       "code": "MPCS",
       "name": "Maths, Physics, Computers",
-      "parentId": "01a2a70e-70c1-7683-a29f-7d76f97d9ff9",
+      "parentId": "01a2a718-c284-7170-9a54-2bfc4dcc12a0",
       "level": 2
     },
-    "01a2a70e-70aa-7673-b78f-3348e312ab5f": {
+    "01a2a718-c270-7002-82b1-1f984406d245": {
       "code": "BCOM",
       "name": "B.Com",
       "level": 1
     },
-    "01a2a70e-66dc-7f33-9a09-becc7764fe6f": {
+    "01a2a718-b9c8-7f83-85d1-883036837c78": {
       "code": "KPHB",
       "name": "KPHB Campus"
     },
-    "01a2a70e-66e4-7540-9d43-820028298b74": {
+    "01a2a718-b9cc-7191-a2a5-6dfd94da99b6": {
       "code": "AMP",
       "name": "Ameerpet Campus"
     },
-    "01a2a70e-72ac-7ec1-8eac-dd29e17c1802": {
+    "01a2a718-c447-7332-bd35-3235d6c0df72": {
       "name": "2026-27"
     },
-    "01a2a70e-72b8-7b13-8bdd-af498f4efeea": {
+    "01a2a718-c452-7180-b824-ae305fea49e0": {
       "name": "2027-28"
     },
-    "01a2a70e-72c8-7533-b040-b45e3d73a414": {
+    "01a2a718-c460-7da1-95f3-5049c457aa1d": {
       "name": "2030-31"
     },
-    "01a2a70e-72f8-72a3-b53c-5a928bf95580": {
+    "01a2a718-c48e-70c3-b03e-980c2212fb90": {
       "code": "REG",
       "name": "Regular (IPE)",
-      "parentId": "01a2a70e-72f6-7382-b760-3e1b68397610",
+      "parentId": "01a2a718-c48d-7311-b40e-db290b7f36a7",
       "level": 3
     },
-    "01a2a70e-72f6-7382-b760-3e1b68397610": {
+    "01a2a718-c48d-7311-b40e-db290b7f36a7": {
       "code": "MPC",
       "name": "MPC",
-      "parentId": "01a2a70e-66d2-7ae2-967a-f628a7ff9aa4",
+      "parentId": "01a2a718-b9c2-7502-9fc1-26eb1c01f18d",
       "level": 2
     },
-    "01a2a70e-66d2-7ae2-967a-f628a7ff9aa4": {
+    "01a2a718-b9c2-7502-9fc1-26eb1c01f18d": {
       "code": "JR",
       "name": "Junior (1st Year)",
       "level": 1
     },
-    "01a2a70e-737a-7e10-afb9-492dda031cc4": {
+    "01a2a718-c508-7052-b96e-a3d937e16c4a": {
       "code": "B",
       "name": "B",
-      "parentId": "01a2a70e-72f8-72a3-b53c-5a928bf95580",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f",
+      "parentId": "01a2a718-c48e-70c3-b03e-980c2212fb90",
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78",
       "level": 4
     },
-    "01a2a70e-73bc-7f81-a4f1-7ebe4f7bb7f7": {
+    "01a2a718-c540-7d23-8d47-38dec4c19929": {
       "code": "Z",
       "name": "Z",
-      "parentId": "01a2a70e-72f8-72a3-b53c-5a928bf95580",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f",
+      "parentId": "01a2a718-c48e-70c3-b03e-980c2212fb90",
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78",
       "level": 4
     },
-    "01a2a70e-73fe-72e2-b418-7b57909a12af": {
+    "01a2a718-c573-7ca3-a120-5cbe2705e60f": {
       "code": "ENG",
       "name": "English"
     },
-    "01a2a70e-7408-7143-84d4-03b004ca4c2a": {
+    "01a2a718-c57c-7a53-8fcb-8e14c73bb15e": {
       "code": "SKT",
       "name": "Sanskrit"
     },
-    "01a2a70e-73ea-7430-b478-0c4205bab8a8": {
+    "01a2a718-c566-7d40-adcf-b65cd871d382": {
       "code": "MATH1A",
       "name": "Mathematics IA"
     },
-    "01a2a70e-7422-7242-8f68-387124645ce6": {
+    "01a2a718-c591-7ff2-8eac-b917685bc74e": {
       "name": "Addition of Vectors"
     },
-    "01a2a70e-7422-7242-8f68-386874343879": {
+    "01a2a718-c591-7ff2-8eac-b90c0cb8e0b2": {
       "name": "Matrices"
     },
-    "01a2a70e-7422-7242-8f68-3852268f760b": {
+    "01a2a718-c591-7ff2-8eac-b8f77623a44d": {
       "name": "Mathematical Induction"
     },
-    "01a2a70e-7422-7242-8f68-38433e8a76ef": {
+    "01a2a718-c591-7ff2-8eac-b8e973dafce4": {
       "name": "Functions"
     },
-    "01a2a70e-73f1-76b0-b0f5-0d8c22779b55": {
+    "01a2a718-c56b-7e41-80ac-b3bf34f19eeb": {
       "code": "PHY",
       "name": "Physics"
     },
-    "01a2a70e-73f9-7070-bebc-f50d75568bc8": {
+    "01a2a718-c56f-7380-8d24-1007e9bb6c1f": {
       "code": "CHE",
       "name": "Chemistry"
     },
-    "01a2a70e-736a-7fa2-9cb1-ef0c564ad105": {
+    "01a2a718-c4fb-77a2-8c07-470694df6fb6": {
       "code": "A",
       "name": "A",
-      "parentId": "01a2a70e-72f8-72a3-b53c-5a928bf95580",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f",
+      "parentId": "01a2a718-c48e-70c3-b03e-980c2212fb90",
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78",
       "level": 4
     },
-    "01a2a70e-7474-7a22-8bf8-c97a02fd6d7e": {
+    "01a2a718-c5de-7920-875a-a6affb734104": {
       "name": "Local festival",
-      "branchId": "01a2a70e-66e4-7540-9d43-820028298b74"
+      "branchId": "01a2a718-b9cc-7191-a2a5-6dfd94da99b6"
     },
-    "01a2a70e-7492-7a62-b687-8927cb3cb1f7": {
+    "01a2a718-c5fa-71c1-83b6-7fd086ce8f2d": {
       "name": "Hostel warden"
     },
-    "01a2a70e-666d-7832-98e7-0561c4b6b7db": {
+    "01a2a718-b951-70e2-afca-b9a81fd30791": {
       "name": "Junior faculty"
     },
-    "01a2a70e-6668-7642-9c0d-7da976f43944": {
+    "01a2a718-b94d-73e1-8ed5-11c37df0b264": {
       "name": "Branch admin"
     },
-    "01a2a70e-754f-7793-8c0e-0c33f1b5e05d": {
+    "01a2a718-c6bc-7c50-873d-350c995acfab": {
       "email": "jaya@srividya.example",
       "name": "Jaya Sri"
     },
-    "01a2a70e-666b-7092-b1c3-01e29ca3377e": {
+    "01a2a718-b94f-7f10-949a-0b27feefa8d5": {
       "name": "Senior faculty"
     },
-    "01a2a70e-764d-7843-a7bc-a447b60a3799": {
+    "01a2a718-c7b9-79c0-a536-bda15b1ebd73": {
       "email": "temp@srividya.example",
       "name": "Temp Clerk"
     },
-    "01a2a70e-688d-7ab1-b491-c73ef38d45b5": {
+    "01a2a718-bae0-7062-aeef-5ff2aeda23cf": {
       "email": "admin@littleflower.example",
       "name": "Mary Joseph"
     },
-    "01a2a70f-6b24-7723-b4e6-dfaf03518376": {
+    "01a2a719-bc6d-7cb2-aa40-23daf41c3f70": {
       "name": "Passport photo"
     },
-    "01a2a70f-6b2a-77e3-b8e2-a883ffed0cd4": {
+    "01a2a719-bc73-7cd2-94f1-dce8096caeba": {
       "name": "Old form"
     },
-    "01a2a70f-6b5a-70d3-86db-e911ca51ef7c": {
+    "01a2a719-bca7-7203-b7c1-2d28b3bae576": {
       "admissionNo": "SVJC/26/0001",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     },
-    "01a2a70f-6cef-7333-a688-6ec775764522": {
+    "01a2a719-be68-7ca3-80b9-78107cbb3914": {
       "code": "IMP-0001",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     },
-    "01a2a70f-6b1e-7202-8eea-415fe7d5371f": {
+    "01a2a719-bc66-7d31-88dd-6f1d1cf05f2c": {
       "name": "Transfer certificate"
     },
-    "01a2a70f-6b88-7523-8927-17264589e8c9": {
+    "01a2a719-bcd8-70f2-bcb9-959e72a06727": {
       "admissionNo": "SVJC/26/0002",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     },
-    "01a2a70f-6e22-7711-a9c0-3372602824c8": {
+    "01a2a719-bfb0-7401-a761-9fced66d6374": {
       "email": "bhavya@example.com",
       "name": "Bhavya Sharma"
     },
-    "01a2a70f-6bb8-7110-9250-f747dfebb0ec": {
+    "01a2a719-bd08-7ae2-a1db-d432ad867dd0": {
       "admissionNo": "SVJC/26/0003",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     },
-    "01a2a70f-6be4-7ac2-bd8e-0869cb05c2da": {
+    "01a2a719-bd39-77f2-9b58-18f5790c1981": {
       "admissionNo": "SVJC/26/0004",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     },
-    "01a2a70e-739b-7ee3-9ff6-a44164b86b9c": {
+    "01a2a718-c524-7821-9bfa-9fcbedbc1500": {
       "code": "A",
       "name": "A",
-      "parentId": "01a2a70e-72ff-7680-b4c5-00eb45b1839f",
-      "branchId": "01a2a70e-66e4-7540-9d43-820028298b74",
+      "parentId": "01a2a718-c494-7db3-90f5-87da06e9f778",
+      "branchId": "01a2a718-b9cc-7191-a2a5-6dfd94da99b6",
       "level": 4
     },
-    "01a2a70e-72ff-7680-b4c5-00eb45b1839f": {
+    "01a2a718-c494-7db3-90f5-87da06e9f778": {
       "code": "REG",
       "name": "Regular (IPE)",
-      "parentId": "01a2a70e-72fd-7170-84ea-554e999cf620",
+      "parentId": "01a2a718-c492-7a73-9f1c-b75534753304",
       "level": 3
     },
-    "01a2a70e-72fd-7170-84ea-554e999cf620": {
+    "01a2a718-c492-7a73-9f1c-b75534753304": {
       "code": "BIPC",
       "name": "BiPC",
-      "parentId": "01a2a70e-66d2-7ae2-967a-f628a7ff9aa4",
+      "parentId": "01a2a718-b9c2-7502-9fc1-26eb1c01f18d",
       "level": 2
     },
-    "01a2a70f-6c11-7a42-9b45-e4556fdc1189": {
+    "01a2a719-bd6a-7dd1-8cf6-994112bdb33e": {
       "admissionNo": "SVJC/26/0005",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     },
-    "01a2a70f-6ebb-7051-bdf8-205f5ed0ae6d": {
+    "01a2a719-c063-7292-8551-864f9fcc2114": {
       "admissionNo": "SVJC/26/0008",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     },
-    "01a2a70f-6f67-7083-a02d-d34dd9fa8014": {
+    "01a2a719-c10a-7390-9e1a-7390403b4035": {
       "name": "Period 1",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     },
-    "01a2a70f-6f82-7720-97a7-026bfe624059": {
+    "01a2a719-c125-7942-befd-8acfcb6196bb": {
       "name": "Extra",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     },
-    "01a2a70f-6fd2-7163-b5d0-a83515683db6": {
+    "01a2a719-c17f-7e50-aa9b-fd4a97f84ec3": {
       "name": "Day scholars",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     },
-    "01a2a70f-7013-7b41-b2e0-08bd5302f681": {
+    "01a2a719-c1b6-75a0-a0dd-f1a259bbc663": {
       "name": "Old timings",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     },
-    "01a2a70e-738b-7631-8108-c74410c4487f": {
+    "01a2a718-c516-79f0-9f78-ef686b13ba21": {
       "code": "I1",
       "name": "IIT-1",
-      "parentId": "01a2a70e-7317-75b1-b3e1-0c041ba0d362",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f",
+      "parentId": "01a2a718-c4ac-77e1-be3f-49aee78ebdd1",
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78",
       "level": 4
     },
-    "01a2a70e-7317-75b1-b3e1-0c041ba0d362": {
+    "01a2a718-c4ac-77e1-be3f-49aee78ebdd1": {
       "code": "IIT",
       "name": "IIT-JEE Coaching",
-      "parentId": "01a2a70e-72f6-7382-b760-3e1b68397610",
+      "parentId": "01a2a718-c48d-7311-b40e-db290b7f36a7",
       "level": 3
     },
-    "01a2a70e-75f6-7050-ab29-3ba1358f47e2": {
+    "01a2a718-c766-79c0-8f98-9e21d81fd9cc": {
       "email": "naveen@srividya.example",
       "name": "Naveen DTP"
     },
-    "01a2a70f-71e2-79b2-a9e5-85e8bfb4435b": {
+    "01a2a719-c3bb-7161-9e5f-6a1f094341bf": {
       "name": "Main gate",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     },
-    "01a2a70f-72a7-77f0-90bf-53b92021c7d7": {
+    "01a2a719-c4b1-7502-8db0-af25b5714220": {
       "name": "Old",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     },
-    "01a2a70f-7301-7152-934b-069d0c04c77d": {
+    "01a2a719-c3c7-74f3-91bb-f985eb568e19": {
+      "name": "Staff room",
+      "branchId": "01a2a718-b9cc-7191-a2a5-6dfd94da99b6"
+    },
+    "01a2a719-c558-7ec3-8517-1c8c618336d1": {
       "code": "ATT-0001",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     },
-    "01a2a70f-7416-7b63-8c07-401d41d840ec": {
+    "01a2a719-c6a1-7941-9ee9-c9af21927933": {
       "code": "QTR",
       "name": "Quarterly"
     },
-    "01a2a70f-741b-73f1-8e78-efb036f6c593": {
+    "01a2a719-c6a8-7b22-be39-244a66baaa18": {
       "code": "SPR",
       "name": "Spare"
     },
-    "01a2a70f-7442-7cc1-bc45-53de74c5ca0f": {
+    "01a2a719-c6d4-7cc0-a474-5727ba71983a": {
       "name": "Board grades"
     },
-    "01a2a70f-744b-7363-9d93-19fbc9068b32": {
+    "01a2a719-c6dd-71c1-9324-5e3801a68461": {
       "name": "Pass / fail"
     },
-    "01a2a70f-7410-78b1-a078-6873ff87f993": {
+    "01a2a719-c69a-7e11-8785-430da4ede01b": {
       "code": "UT",
       "name": "Unit test"
     },
-    "01a2a70f-750f-7e30-acd5-02175708d768": {
+    "01a2a719-c7b5-7903-8355-83c41a8793f2": {
       "name": "Unit test 3 (November)"
     },
-    "01a2a70f-75b6-73c1-a325-ad3550d01a83": {
+    "01a2a719-c896-7b63-b969-c94bb67f2383": {
       "code": "MKS-0001"
     },
-    "01a2a70f-76dd-7610-8bb4-802534ea7bf1": {
+    "01a2a719-c9fb-7b20-a7ee-7843a76810c2": {
       "name": "Draft quarterly"
     },
-    "01a2a70f-7700-7d53-a806-f5aeb7a9f0cd": {
+    "01a2a719-ca1d-7be3-9f03-0fe46e000418": {
       "code": "JR-IPE",
       "name": "Jr Inter IPE"
     },
-    "01a2a70e-73ab-7710-ab56-886ffc5912b7": {
+    "01a2a718-c531-7a31-87a7-8cd9bbcca8e6": {
       "code": "A",
       "name": "A",
-      "parentId": "01a2a70e-72fb-77a0-a6ea-ddd051f11a2c",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f",
+      "parentId": "01a2a718-c491-7040-84b4-170f557eca19",
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78",
       "level": 4
     },
-    "01a2a70e-72fb-77a0-a6ea-ddd051f11a2c": {
+    "01a2a718-c491-7040-84b4-170f557eca19": {
       "code": "REG",
       "name": "Regular (IPE)",
-      "parentId": "01a2a70e-72fa-7550-abde-91c981a601f6",
+      "parentId": "01a2a718-c48f-78d2-84ef-4fc5c65b7027",
       "level": 3
     },
-    "01a2a70e-72fa-7550-abde-91c981a601f6": {
+    "01a2a718-c48f-78d2-84ef-4fc5c65b7027": {
       "code": "MPC",
       "name": "MPC",
-      "parentId": "01a2a70e-66d4-7e31-9629-829559c4fe51",
+      "parentId": "01a2a718-b9c4-7cb3-b3df-2ca6f01304e0",
       "level": 2
     },
-    "01a2a70e-66d4-7e31-9629-829559c4fe51": {
+    "01a2a718-b9c4-7cb3-b3df-2ca6f01304e0": {
       "code": "SR",
       "name": "Senior (2nd Year)",
       "level": 1
     },
-    "01a2a70f-7a96-7a73-badf-5491b0acb8bc": {
+    "01a2a719-cdfe-73c3-92f3-48074c6457db": {
       "admissionNo": "SVJC/26/0009",
-      "branchId": "01a2a70e-66dc-7f33-9a09-becc7764fe6f"
+      "branchId": "01a2a718-b9c8-7f83-85d1-883036837c78"
     }
   }
 }
