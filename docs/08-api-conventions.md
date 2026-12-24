@@ -124,6 +124,6 @@ Errors use RFC 9457 `application/problem+json` with a stable `code`:
 
 - Request bodies are validated strictly: unknown fields are rejected, so a client can never set `tenantId`, `createdBy` or `version` directly.
 - `tenantId` never appears in a request. It comes from the verified token.
-- Rate limits: 300 requests per minute per user by default; login-adjacent, import and export endpoints lower.
+- Rate limits: 300 requests per minute per endpoint and person (per address when nobody is logged in); login 100 per minute per address, with a lock after 5 wrong passwords (ADR-0044).
 - Maximum request body 1 MB, except file uploads, which go directly to object storage through a signed URL.
 - CSV and Excel exports escape cells that start with `=`, `+`, `-` or `@`.

@@ -69,4 +69,27 @@ describe('VisitorThrottlerGuard', () => {
     ).resolves.toBe(true);
     expect(SERVICE_GUARDS).toHaveLength(3);
   });
+
+  it('counts per logged-in person, and per address without a login or with a forged token', async () => {
+    const guard = Object.create(VisitorThrottlerGuard.prototype) as unknown as {
+      getTracker(request: unknown): Promise<string>;
+    };
+    const tracker = (context?: string) =>
+      guard.getTracker({ ip: '192.0.2.1', headers: { 'x-edu-context': context } });
+    const user = staff();
+    await expect(tracker(signUserContext(user))).resolves.toBe(`user:${user.id}`);
+    await expect(tracker()).resolves.toBe('192.0.2.1');
+    await expect(tracker('forged')).resolves.toBe('192.0.2.1');
+    await expect(tracker(signServiceContext('audit'))).resolves.toBe('192.0.2.1');
+  });
+
+  it('says in plain words what to do when there were too many requests', async () => {
+    const guard = Object.create(VisitorThrottlerGuard.prototype) as unknown as {
+      throwThrottlingException(): Promise<void>;
+    };
+    await expect(guard.throwThrottlingException()).rejects.toMatchObject({
+      status: 429,
+      message: 'Too many requests in a short time. Wait a minute and try again.',
+    });
+  });
 });

@@ -125,7 +125,8 @@ export class PortalService {
       const current = enrolments[0];
       return {
         ...rest,
-        organization: { name: organization.name },
+        // The time zone tells the web app which day "today" is, and how to show times.
+        organization: { name: organization.name, timeZone: organization.timeZone },
         branch: { name: branches.find((b) => b.id === branchId)?.name ?? '' },
         placement: current
           ? {

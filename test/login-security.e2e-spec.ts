@@ -122,13 +122,21 @@ describe('Login security', () => {
   });
 
   it('the login limit counts per visitor, not for everyone together', async () => {
-    for (let i = 0; i < 10; i++) {
-      await login('nobody@sec.test', 'Wrong@12345', '192.0.2.50').expect(401);
+    // 100 a minute, because a whole college shares one address (ADR-0044).
+    for (let round = 0; round < 10; round++) {
+      await Promise.all(
+        Array.from({ length: 10 }, () =>
+          login('nobody@sec.test', 'Wrong@12345', '192.0.2.50').expect(401),
+        ),
+      );
     }
-    await login('nobody@sec.test', 'Wrong@12345', '192.0.2.50').expect(429);
+    const refused = await login('nobody@sec.test', 'Wrong@12345', '192.0.2.50').expect(429);
+    expect(refused.body.message).toBe(
+      'Too many requests in a short time. Wait a minute and try again.',
+    );
     // Another visitor is not affected.
     await login('ravi@sec.test', 'MyOwnPassword2', '192.0.2.51').expect(200);
-  });
+  }, 60_000);
 
   it('super admins can turn on two-step login', async () => {
     const auth = as(superAdmin);

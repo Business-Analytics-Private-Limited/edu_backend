@@ -165,6 +165,7 @@ describe('Parent and student portal', () => {
     expect(me.body.kind).toBe('parent');
     expect(me.body.students.map((s: { fullName: string }) => s.fullName)).toEqual(['Sita', 'Teja']);
     expect(me.body.students[0]).toMatchObject({
+      organization: { timeZone: 'Asia/Kolkata' },
       branch: { name: 'KKP' },
       placement: { section: 'Junior (1st Year) › MPC › Regular (IPE) › Section A' },
     });

@@ -33,7 +33,7 @@ Each file records one significant decision: the context, the decision, and its c
 | [0025](0025-institutions-by-super-admin-without-types.md) | Institutions are added by the super admin, and have no type | Superseded by ADR-0030 (branches; organizations have a type) |
 | [0026](0026-deactivate-campuses-and-institutions.md) | Campuses and institutions are deactivated, not deleted | Accepted, now for branches (ADR-0030) |
 | [0027](0027-mandatory-add-only-audit-log.md) | The audit log is mandatory and add-only, and covers logins and document access | Accepted |
-| [0028](0028-login-security.md) | Login security: real visitor addresses, lockout, sessions, forced password change, two-step login | Accepted |
+| [0028](0028-login-security.md) | Login security: real visitor addresses, lockout, sessions, forced password change, two-step login | Accepted (request and login limits: ADR-0044) |
 | [0029](0029-organizations-customize-predefined-roles.md) | Organizations may change the permissions of predefined roles | Accepted |
 | [0030](0030-organization-branches-and-academic-engine.md) | Organization → Branches, and one academic engine shaped by the organization's type | Accepted (import of valid rows only: ADR-0031; promotion of chosen students: ADR-0034) |
 | [0031](0031-student-details-and-import-records.md) | More student details with strict rules, sensitive details, import records (valid rows only), top rankers | Accepted |
@@ -49,6 +49,7 @@ Each file records one significant decision: the context, the decision, and its c
 | [0041](0041-evaluation-for-intermediate-colleges.md) | Evaluation for intermediate (+2) colleges: exam type patterns, negative marks, optional pass marks, subject ranks, old mark sheets | Accepted; amends ADR-0035 and ADR-0037 |
 | [0042](0042-public-exams-and-progress-reports.md) | Public exams, progress reports with the CPI, and marks reports | Accepted; its point 7 replaced by ADR-0043 for reports |
 | [0043](0043-report-cards-part-2.md) | Report cards, part 2: internal and consolidated exams, remarks, branding, and reports by organization type | Accepted |
+| [0044](0044-request-limits-per-person.md) | Request limits per person, and a login limit that fits a whole college | Accepted; amends ADR-0028 |
 
 Template for new ADRs:
 

@@ -19,8 +19,12 @@ import { AuthService } from './auth.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { LoginDto } from './dto/login.dto';
 
-/** At most 10 login attempts per minute from one address, against password guessing. */
-const LOGIN_LIMIT = { default: { limit: 10, ttl: 60_000 } };
+/**
+ * Login attempts per minute from one address. A whole college shares one address and logs in at
+ * the same time in the morning, so this is high. Guessing one person's password is stopped by the
+ * lock after 5 wrong ones (ADR-0028, ADR-0044).
+ */
+const LOGIN_LIMIT = { default: { limit: 100, ttl: 60_000 } };
 
 @ApiTags('Login')
 @Controller('auth')

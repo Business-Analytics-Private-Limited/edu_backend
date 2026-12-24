@@ -71,7 +71,7 @@ GATEWAY (apps/gateway)
   proxy.ts                   sends the request on, with a request id
    ▼
 ACADEMIC SERVICE (apps/academic)
-  ThrottlerGuard             too many requests? → 429
+  VisitorThrottlerGuard      too many requests? → 429
   CallerGuard                the gateway's x-edu-context → who is calling, else 401   libs/common/src/guards
   AccessGuard                allowed by the endpoint's decorator? → 403
   Controller → Service       the logic                       apps/academic/src/modules/branches/

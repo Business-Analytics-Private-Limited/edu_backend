@@ -3,7 +3,7 @@
  * the import all use them, so a sheet row is checked exactly like the form.
  *
  *   - formats (used by the DTOs in dto/student.dto.ts with class-validator):
- *       names      letters, spaces, . ' -            e.g. "K. Ravi Teja"
+ *       names      English letters, spaces, . ' -    e.g. "K. Ravi Teja"
  *       phone      10-digit Indian mobile, 6-9 first  "+91 98765-43210" is cleaned to 9876543210
  *       aadhaar    12 digits, not starting 0 or 1, with a valid check digit (Verhoeff)
  *   - rules across fields (checkStudentRules): the date of birth against the admission date, a
@@ -25,7 +25,7 @@ import { registerDecorator, type ValidationOptions } from 'class-validator';
 
 export const NAME = /^[A-Za-z][A-Za-z .'’-]*$/;
 export const NAME_MESSAGE = (field: string) =>
-  `${field} may only contain letters, spaces, dots, apostrophes and hyphens`;
+  `${field} may only contain English letters (A to Z), spaces, dots, apostrophes and hyphens`;
 
 export const PHONE = /^[6-9]\d{9}$/;
 export const PHONE_MESSAGE = (field: string) =>

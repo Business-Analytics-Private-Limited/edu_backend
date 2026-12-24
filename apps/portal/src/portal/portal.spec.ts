@@ -27,7 +27,7 @@ function setup() {
   const academic = fake<AcademicClient>();
   const students = fake<StudentsClient>();
   academic.classTree.mockResolvedValue({ label: (id: string) => `Junior › ${id}` } as never);
-  tenant.organization.mockResolvedValue({ name: 'Sri Vidya' } as never);
+  tenant.organization.mockResolvedValue({ name: 'Sri Vidya', timeZone: 'Asia/Kolkata' } as never);
   academic.branches.mockResolvedValue([{ id: BRANCH, name: 'Main' }] as never);
   academic.academicYears.mockResolvedValue([{ id: 'y1', name: '2026-27' }] as never);
   const service = new PortalService(evaluation, attendance, tenant, academic, students);
@@ -49,7 +49,7 @@ describe('PortalService', () => {
       results: true,
     });
     expect(me.students[0]).toMatchObject({
-      organization: { name: 'Sri Vidya' },
+      organization: { name: 'Sri Vidya', timeZone: 'Asia/Kolkata' },
       branch: { name: 'Main' },
       placement: { academicYear: '2026-27', section: 'Junior › c1', rollNo: '7' },
     });

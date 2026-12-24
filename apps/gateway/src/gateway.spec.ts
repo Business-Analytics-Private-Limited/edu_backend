@@ -34,6 +34,9 @@ const DOCS: Record<string, unknown> = {
     paths: {
       '/api/v1/auth/logout': { post: {} },
       '/api/v1/auth/change-password': { post: {} },
+      '/api/v1/auth/two-factor/setup': { post: {} },
+      '/api/v1/auth/two-factor/enable': { post: {} },
+      '/api/v1/auth/two-factor/disable': { post: {} },
     },
     tags: [{ name: 'Login' }],
   },
@@ -119,10 +122,18 @@ describe('gateway', () => {
     await request(http).post('/api/v1/auth/logout').set('authorization', 'Bearer old').expect(200);
   });
 
-  it('asks Identity again after a password change, even within the cache time', async () => {
+  it.each([
+    '/api/v1/auth/change-password',
+    '/api/v1/auth/two-factor/setup',
+    '/api/v1/auth/two-factor/enable',
+    '/api/v1/auth/two-factor/disable',
+  ])('asks Identity again after %s, even within the cache time', async (path) => {
     process.env.CALLER_CACHE_SECONDS = '30';
     const mustChange = async () => {
-      await request(http).get('/api/v1/students/7').set('authorization', 'Bearer temp').expect(200);
+      await request(http)
+        .get('/api/v1/students/7')
+        .set('authorization', `Bearer ${path}`)
+        .expect(200);
       const { user } = readContext(String(seen.at(-1)!.headers['x-edu-context'])) as {
         user: { mustChangePassword: boolean };
       };
@@ -132,10 +143,7 @@ describe('gateway', () => {
     expect(await mustChange()).toBe(true);
     identityAnswer = { status: 200, body: staff([], { mustChangePassword: false }) };
     expect(await mustChange()).toBe(true); // still within the cache time
-    await request(http)
-      .post('/api/v1/auth/change-password')
-      .set('authorization', 'Bearer temp')
-      .expect(200);
+    await request(http).post(path).set('authorization', `Bearer ${path}`).expect(200);
     expect(await mustChange()).toBe(false);
     process.env.CALLER_CACHE_SECONDS = '0';
   });

@@ -405,7 +405,7 @@ describe('Students', () => {
       'aadhaar must be a valid 12-digit Aadhaar number (check the digits)',
     );
     expect(await problems({ fullName: 'R2D2' })).toContain(
-      'fullName may only contain letters, spaces, dots, apostrophes and hyphens',
+      'fullName may only contain English letters (A to Z), spaces, dots, apostrophes and hyphens',
     );
     expect(await problems({ previousPercentage: 101 })).toContain(
       'previousPercentage must be 0 to 100',
