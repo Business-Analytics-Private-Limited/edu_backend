@@ -42,7 +42,7 @@ npm run dev         # every service and the gateway; the API on http://localhost
 
 ## 4. Try it
 
-**In the API playground** (easiest): open http://localhost:3000/api/playground, press the *Log in* card on top of the side menu and log in as the super admin (`SEED_SUPER_ADMIN_EMAIL` and `SEED_SUPER_ADMIN_PASSWORD`; it asks for a new password the first time). The bearer token then goes with every request until you log out or reload the page. Open the flows in the menu from top to bottom, starting with *Set up an organization*: every step comes filled in, with the ids of earlier answers. *Recorded* shows what the API answers without sending anything.
+**In the API playground** (easiest): open http://localhost:3000/api/playground, press the *Log in* card on top of the side menu and log in as the super admin (`SEED_SUPER_ADMIN_EMAIL` and `SEED_SUPER_ADMIN_PASSWORD`; it asks for a new password the first time). The bearer token then goes with every request until you log out or reload the page. Open the flows in the menu from top to bottom, starting with *Set up an organization*: every step comes filled in, with the ids of earlier answers. *Recorded* shows what the API answers without sending anything. To send the playground to someone as one file: `node scripts/api-playground-file.mjs <file.html>`.
 
 **In Swagger**
 

@@ -13,6 +13,8 @@
  */
 {
   const $ = (id) => document.getElementById(id);
+  // Opened as a file on disk (scripts/api-playground-file.mjs), the page calls the local backend.
+  const API = location.protocol === 'file:' ? 'http://localhost:3000' : '';
   let data;
   let flow;
   let key; // the endpoint on the desk, or LOGIN
@@ -271,7 +273,7 @@
   /** Calls the API for the login page: { ok, status, body }. */
   async function call(method, path, body, token) {
     try {
-      const res = await fetch(path, {
+      const res = await fetch(API + path, {
         method,
         headers: {
           ...(body && { 'Content-Type': 'application/json' }),
@@ -312,7 +314,7 @@
     $('send').textContent = 'Sending…';
     const startedAt = performance.now();
     try {
-      const res = await fetch(urlOf(state), init);
+      const res = await fetch(API + urlOf(state), init);
       const type = res.headers.get('content-type') ?? '';
       answer = { status: res.status, ms: Math.round(performance.now() - startedAt) };
       if (type.includes('json')) answer.body = await res.json();
@@ -350,7 +352,7 @@
   function curl() {
     const state = current();
     const quote = (text) => `'${String(text).replace(/'/g, `'\\''`)}'`;
-    const base = live ? location.origin : 'http://localhost:3000';
+    const base = live && !API ? location.origin : 'http://localhost:3000';
     const parts = [`curl -X ${verbOf(key)} ${quote(base + urlOf(state))}`];
     if (needsToken())
       parts.push(`-H 'Authorization: Bearer ${(live && loginFor()?.token) || '<token>'}'`);
@@ -1225,7 +1227,7 @@
     $('liveMode').ariaPressed = String(live);
     $('sampleMode').ariaPressed = String(!live);
     $('modeNote').textContent = live
-      ? `Requests change the data of ${location.host}.`
+      ? `Requests change the data of ${API ? 'localhost:3000' : location.host}.`
       : $('liveMode').disabled
         ? 'Recorded answers of a real run. To send requests, open localhost:3000/api/playground on a running backend.'
         : 'Recorded answers. Nothing is sent.';
@@ -1236,9 +1238,12 @@
 
   async function start(saved) {
     try {
-      const res = await fetch('playground-data.json');
-      if (!res.ok) throw new Error(`answer ${res.status}`);
-      data = await res.json();
+      data = self.playgroundData; // the one-file version brings its data along
+      if (!data) {
+        const res = await fetch('playground-data.json');
+        if (!res.ok) throw new Error(`answer ${res.status}`);
+        data = await res.json();
+      }
     } catch (error) {
       $('modeNote').textContent =
         `The endpoints could not be loaded (${error.message}). Reload the page.`;
@@ -1271,7 +1276,7 @@
 
     setMode(false);
     // Live mode only where a gateway serves this page.
-    const health = await fetch('/api/v1/health')
+    const health = await fetch(`${API}/api/v1/health`)
       .then(
         (r) => r.json(),
         () => null,
