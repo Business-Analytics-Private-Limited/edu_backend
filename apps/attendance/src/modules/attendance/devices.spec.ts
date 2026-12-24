@@ -650,6 +650,77 @@ describe('Biometric Pull Adapters & Auto-Mapping', () => {
     }
   });
 
+  describe('the archive leaves what attendance still needs', () => {
+    const YESTERDAY = '2026-12-02';
+    let folder: string;
+    beforeEach(() => {
+      folder = mkdtempSync(join(tmpdir(), 'punch-archive-'));
+      process.env.PUNCH_ARCHIVE_DIR = folder;
+    });
+    afterEach(() => {
+      delete process.env.PUNCH_ARCHIVE_DIR;
+      delete process.env.PUNCH_RETENTION_DAYS;
+      rmSync(folder, { recursive: true, force: true });
+    });
+    const ravi7 = { branchId: BRANCH, deviceUserId: '7', person: 'STUDENT', studentId: 'ravi' };
+    const punch = (day: string, time: string, deviceUserId = '7') => ({
+      deviceUserId,
+      punchedAt: at(time, day),
+    });
+    /** The in-memory database doesn't fill the default time of receiving. */
+    const received = (env: ReturnType<typeof setup>) =>
+      env.db.rows.attendancePunch.forEach((p) => (p.receivedAt ??= new Date()));
+
+    it('keeps the arrival time when a punch of yesterday arrives late', async () => {
+      const env = await withDevice();
+      await env.devices.addUser(ORG, ravi7 as never, admin);
+      await env.punches.receive(env.row(), [punch(YESTERDAY, '09:00')]);
+      received(env);
+      // Even when the server is set to keep less than the lock period.
+      process.env.PUNCH_RETENTION_DAYS = '1';
+      expect(await env.punches.archivePastPunchesForOrg(ORG)).toEqual({ archived: 0 });
+      await env.punches.receive(env.row(), [punch(YESTERDAY, '16:30')]);
+      expect(currentDay(env)).toMatchObject({
+        inTime: at('09:00', YESTERDAY),
+        outTime: at('16:30', YESTERDAY),
+      });
+    });
+
+    it('keeps unmapped punches, archives the rest after 30 days, and lists both', async () => {
+      const env = await withDevice();
+      await env.devices.addUser(ORG, ravi7 as never, admin);
+      const old = '2026-11-02';
+      await env.punches.receive(env.row(), [punch(old, '09:00'), punch(old, '09:10', '99')]);
+      await env.punches.receive(env.row(), [punch('2026-11-03', '09:00')]);
+      received(env);
+      expect(await env.punches.archivePastPunchesForOrg(ORG)).toEqual({ archived: 1 });
+      expect(env.db.rows.attendancePunch).toEqual([
+        expect.objectContaining({ deviceUserId: '99', state: 'UNMAPPED' }),
+        expect.objectContaining({ punchedAt: at('09:00', '2026-11-03') }),
+      ]);
+
+      const withLogs = new DevicesService(
+        env.prisma as never,
+        env.audit,
+        env.students,
+        env.identity,
+        env.punches,
+        env.world.academic,
+        new BiometricAdapterRegistry(env.soap, env.jsonRest),
+        undefined,
+        env.world.tenant,
+        new DeviceLogsService(),
+        env.settings,
+      );
+      const list = await withLogs.punchList(ORG, { branchId: BRANCH, date: old } as never, admin);
+      expect(list.map((p) => p.deviceUserId)).toEqual(['99', '7']);
+      expect(await withLogs.archivedPunchDays(ORG, BRANCH, admin)).toMatchObject({
+        days: [old],
+        minDate: old,
+      });
+    });
+  });
+
   it('caches punches and bumps branch version only when updates arrive', async () => {
     const logs = new DeviceLogsService();
     expect(logs.getStatus(BRANCH).version).toBe(0);

@@ -19,7 +19,7 @@
 - **Import.** Upload rows (admission no, date, status, period, remark). "Check" shows what would be saved and what is wrong; saving keeps the good rows and records the run (ATT-0001 …).
 - **Devices.** Add a device to a branch and copy its key (shown once), or use its serial number for ZKTeco / eSSL. Map each device user id to a student or a staff member. Punches become attendance using the shift's rules; unmapped punches wait. Punches closer together than `duplicateWindowMinutes` (default 5) count once. In period mode a punch marks the periods it falls in (up to 15 minutes before the start, late after the period's grace minutes; breaks and lunch don't count).
 - **Devices the server reads (PULL).** Some devices don't send punches: give their address (`pullUrl`), user and password, and protocol (`SOAP_XML` or `JSON_REST`). The server reads them every 5 minutes; each try is kept (`/devices/:id/polls`). With `autoMapByAdmissionNo`, a device user id that equals an admission number is mapped by itself.
-- **Punch archive.** Raw punches of past days move from the database to one file per day (`storage/punches/<organization>/<day>.jsonl`); the attendance they made stays. The device logs screen reads both.
+- **Punch archive.** Raw punches older than 30 days (`PUNCH_RETENTION_DAYS`) move from the database to one file per day (`storage/punches/<organization>/<day>.jsonl`); the attendance they made stays. Days that aren't locked yet are never archived, so a punch arriving late is counted with the day's other punches. Punches waiting for a mapping stay until someone maps them. The device logs screen reads both.
 - **Bandh.** Marks a branch's day as HOLIDAY for every student without a mark; marks already made stay. HOLIDAY doesn't count in the percentage. A holiday can allow biometric (`allowBiometric`, `allowBiometricOnHoliday`): who punches is Present, their section is HOLIDAY.
 - **Alerts.** Students under the threshold get one alert per channel per month (APP now; SMS and email are recorded until providers are chosen).
 - **Reports.** Daily, monthly register, student %, class summary, staff, defaulters, each downloadable as CSV, Excel or PDF.
@@ -76,5 +76,5 @@
 | `BIOMETRIC_AUTO_SYNC` | `off` stops reading PULL devices (and archiving punches) | on |
 | `BIOMETRIC_AUTO_SYNC_SECONDS` | How often PULL devices are read (at least 30) | `300` |
 | `PUNCH_ARCHIVE_DIR` | Where past punches go; back it up with the databases | `./storage/punches` |
-| `PUNCH_RETENTION_DAYS` | Days of punches kept in the database | `1` |
+| `PUNCH_RETENTION_DAYS` | Days of punches kept in the database (never less than the lock days) | `30` |
 | `SECRETS_KEY` | Encrypts the devices' passwords; set it wherever Attendance runs | — |
