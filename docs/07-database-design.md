@@ -21,7 +21,8 @@ Status: **Accepted** (2026-09-29). This document turns docs 2–5 and ADR-0002 /
 | `attendance` | 5 | [modules/attendance.md](modules/attendance.md) |
 | `imports` | 7 | [modules/imports.md](modules/imports.md) |
 | `reporting` | 5–6 | Projections are designed with the report that needs them |
-| v2 modules (exams, fees, staff, notifications, timetable) | 8 | Not yet |
+| `evaluation` | built early from v2 | [modules/evaluation.md](modules/evaluation.md) |
+| v2 modules (fees, staff, notifications, timetable) | 8 | Not yet |
 
 ## 7.2 Conventions
 

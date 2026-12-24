@@ -5,7 +5,8 @@
  * It walks through a whole story against a running stack (gateway on API_URL, default
  * http://localhost:3000): the super admin creates organizations, an Intermediate college sets up
  * its structure, staff, students, attendance and exams, and a parent opens the portal. Every call
- * the story makes is saved in docs/api/samples.json under "METHOD /path/{template}".
+ * the story makes is saved in docs/api/samples.json under "METHOD /path/{template}", and
+ * the day of the run and the names behind the ids it used in docs/api/sample-records.json (for the playground).
  *
  * Run it on an EMPTY, freshly seeded set of databases (never on real data):
  *   DATABASE_URL=.../edusamples npm run db:setup && npm run db:migrate && npm run db:seed
@@ -21,6 +22,7 @@ const { authenticator } = require('otplib');
 
 const API = process.env.API_URL ?? 'http://localhost:3000';
 const OUT = 'docs/api/samples.json';
+const OUT_RECORDS = 'docs/api/sample-records.json';
 
 // --- .env (only the two seed values) --------------------------------------------------------
 function envValue(name) {
@@ -35,6 +37,43 @@ function envValue(name) {
 // --- Recording ----------------------------------------------------------------------------------
 const samples = {};
 const problems = [];
+/** Whose login a token is, so a sample can say who made the call. */
+const owners = new Map();
+
+/**
+ * Every named record the story met: id -> its name and place. The playground finds the same record
+ * on another server with it (section A of Junior MPC, whatever its id is there).
+ */
+const records = {};
+function rememberRecords(value) {
+  if (Array.isArray(value)) return value.forEach(rememberRecords);
+  if (!value || typeof value !== 'object') return;
+  Object.values(value).forEach(rememberRecords);
+  const { id, code, admissionNo, email, name, parentId, branchId, level } = value;
+  const label = { code, admissionNo, email, name, parentId, branchId, level };
+  if (typeof id !== 'string' || !(code ?? admissionNo ?? email ?? name)) return;
+  for (const [field, v] of Object.entries(label))
+    if (v !== undefined && v !== null) (records[id] ??= {})[field] ??= v; // the first name, before later edits
+}
+
+/** Writes what was recorded; of the records, only those a request uses and what they are under. */
+function save() {
+  mkdirSync('docs/api', { recursive: true });
+  writeFileSync(OUT, `${JSON.stringify(samples, null, 2)}\n`);
+  const kept = {};
+  const keep = (id) => {
+    if (!records[id] || kept[id]) return;
+    kept[id] = records[id];
+    keep(kept[id].parentId);
+    keep(kept[id].branchId);
+  };
+  const requests = Object.values(samples).flatMap((list) => list.map((s) => s.request));
+  for (const [id] of JSON.stringify(requests).matchAll(
+    /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g,
+  ))
+    keep(id);
+  writeFileSync(OUT_RECORDS, `${JSON.stringify({ recordedOn: TODAY, records: kept }, null, 2)}\n`);
+}
 
 /** Shortens tokens and keys so the samples stay readable (they are never real secrets). */
 function tidy(value) {
@@ -106,12 +145,15 @@ async function call(route, options = {}) {
       contentDisposition: res.headers.get('content-disposition') ?? undefined,
     };
   }
+  rememberRecords(data);
+  if (data?.accessToken) owners.set(data.accessToken, data.user.email);
   const ok = expect ? res.status === expect : res.status < 300;
   if (!ok) problems.push(`${route} -> ${res.status} ${JSON.stringify(data).slice(0, 300)}`);
   if (record) {
     const sample = {
       request: {
         path,
+        ...(owners.has(as) ? { as: owners.get(as) } : {}),
         ...(form
           ? {
               form: Object.fromEntries(
@@ -164,20 +206,26 @@ function schoolDay(daysAgo) {
     if (weekday !== 0) return day(n);
   }
 }
+/** The next school day (Mon–Sat) that is `days` days from now or later. */
+function schoolDayAhead(days) {
+  const date = schoolDay(-days);
+  return date >= day(-days) ? date : day(-days - 1);
+}
 const at = (date, time) => `${date}T${time}:00+05:30`;
 const TODAY = schoolDay(0);
 const YESTERDAY = schoolDay(1 + (day(0) === TODAY ? 0 : 1));
 const MONTH = TODAY.slice(0, 7);
 
 // --- Logins ------------------------------------------------------------------------------------
-async function login(route, email, password, code) {
-  const res = await call(route, { body: { email, password, ...(code ? { code } : {}) } });
+async function login(route, email, password, record = true) {
+  const res = await call(route, { record, body: { email, password } });
   if (!res.accessToken) throw new Error(`Login failed for ${email}: ${JSON.stringify(res)}`);
   let token = res.accessToken;
   if (res.user?.mustChangePassword) {
     const next = `${password}-New1`;
     await call('POST /api/v1/auth/change-password', {
       as: token,
+      record,
       body: { currentPassword: password, newPassword: next },
     });
     const again = await call(route, { body: { email, password: next }, record: false });
@@ -301,12 +349,15 @@ async function main() {
       branches: [{ name: 'Main', code: 'MAIN' }],
     },
   });
-  await call('PUT /api/v1/super-admin/organizations/{id}/modules/{moduleKey}', {
-    as: sa,
-    record: false,
-    params: { id: school.id, moduleKey: 'academic' },
-    body: { enabled: true },
-  });
+  // Before its admin logs in: the gateway remembers a caller's modules for 30 seconds.
+  for (const moduleKey of ['academic', 'students', 'attendance', 'evaluation', 'portal']) {
+    await call('PUT /api/v1/super-admin/organizations/{id}/modules/{moduleKey}', {
+      as: sa,
+      record: false,
+      params: { id: school.id, moduleKey },
+      body: { enabled: true },
+    });
+  }
   // A degree college, for courses and specializations.
   const degree = await call('POST /api/v1/super-admin/organizations', {
     as: sa,
@@ -332,11 +383,13 @@ async function main() {
     'POST /api/v1/auth/login',
     'admin@littleflower.example',
     'Admin@12345',
+    false,
   );
   await call('PUT /api/v1/academic-structure/school-classes', {
     as: schoolAdmin,
     body: { codes: ['LKG', 'UKG', 'C1', 'C2', 'C3'] },
   });
+  await schoolReportCards(schoolAdmin);
   await call('POST /api/v1/super-admin/organizations/{id}/suspend', {
     as: sa,
     params: { id: school.id },
@@ -347,7 +400,12 @@ async function main() {
   });
 
   // --- Degree: courses and specializations -----------------------------------------------------
-  const degreeAdmin = await login('POST /api/v1/auth/login', 'admin@vignan.example', 'Admin@12345');
+  const degreeAdmin = await login(
+    'POST /api/v1/auth/login',
+    'admin@vignan.example',
+    'Admin@12345',
+    false,
+  );
   const bcom = await call('POST /api/v1/academic-structure/courses', {
     as: degreeAdmin,
     body: { name: 'B.Com', code: 'BCOM', years: 3 },
@@ -1092,8 +1150,8 @@ async function main() {
     body: {
       person: 'STAFF',
       branchId: KPHB,
-      fromDate: '2026-12-21',
-      toDate: '2026-12-22',
+      fromDate: schoolDayAhead(14),
+      toDate: schoolDayAhead(15),
       reason: 'Sister’s wedding',
     },
   });
@@ -1103,8 +1161,8 @@ async function main() {
     body: {
       person: 'STUDENT',
       studentId: students.Charan.id,
-      fromDate: '2026-12-15',
-      toDate: '2026-12-15',
+      fromDate: schoolDayAhead(7),
+      toDate: schoolDayAhead(7),
       halfDay: true,
       reason: 'Doctor’s appointment',
     },
@@ -1115,8 +1173,8 @@ async function main() {
     body: {
       person: 'STAFF',
       branchId: KPHB,
-      fromDate: '2026-12-29',
-      toDate: '2026-12-29',
+      fromDate: schoolDayAhead(18),
+      toDate: schoolDayAhead(18),
       reason: 'Personal',
     },
   });
@@ -1289,6 +1347,18 @@ async function main() {
     body: { description: 'Quarterly examination (all subjects)' },
   });
   await call('DELETE /api/v1/exam-types/{id}', { as: admin, params: { id: spareType.id } });
+  // A +2 entrance test pattern: negative marks, no pass marks (ADR-0041).
+  await call('POST /api/v1/exam-types', {
+    as: admin,
+    record: false,
+    body: {
+      name: 'JEE Mains test',
+      code: 'MAINS',
+      sortOrder: 3,
+      negativeMarks: true,
+      subjects: [subj.PHY, subj.CHE, subj.MATH1A].map((s) => ({ subjectId: s.id, maxMarks: 100 })),
+    },
+  });
   await call('GET /api/v1/exam-types', { as: admin });
   const scheme = await call('POST /api/v1/grading-schemes', {
     as: admin,
@@ -1331,10 +1401,32 @@ async function main() {
       headerLine: 'Sri Vidya Junior College, KPHB, Hyderabad',
       footerNote: 'This is a computer-generated report card.',
       signatureLabels: ['Class teacher', 'Principal', 'Parent'],
+      primaryColor: '#1d4ed8',
+      watermark: true,
     },
   });
   await call('PUT /api/v1/report-card-settings/logo', { as: admin, form: { file: png } });
   await call('GET /api/v1/report-card-settings/logo', { as: admin });
+  // Signature and stamp of a branch, and a preview that saves nothing (ADR-0043).
+  const signature = { branchId: KPHB, image: 'signature' };
+  await call('PUT /api/v1/report-card-settings/branches/{branchId}/{image}', {
+    as: admin,
+    params: signature,
+    form: { file: { ...png, name: 'signature.png' } },
+  });
+  await call('GET /api/v1/report-card-settings/branches', { as: admin });
+  await call('GET /api/v1/report-card-settings/branches/{branchId}/{image}', {
+    as: admin,
+    params: signature,
+  });
+  await call('POST /api/v1/report-card-settings/preview', {
+    as: admin,
+    body: { title: 'Progress report', primaryColor: '#1d4ed8', card: 'PROGRESS', branchId: KPHB },
+  });
+  await call('DELETE /api/v1/report-card-settings/branches/{branchId}/{image}', {
+    as: admin,
+    params: signature,
+  });
 
   await call('GET /api/v1/exams/subject-options', {
     as: admin,
@@ -1442,6 +1534,19 @@ async function main() {
     params: { id: exam.id },
     query: { sectionId: A.id },
   });
+  await call('PUT /api/v1/exams/{id}/remarks', {
+    as: jayaToken,
+    params: { id: exam.id },
+    body: {
+      sectionId: A.id,
+      entries: [{ studentId: aarav.id, remark: 'Good progress; revise Chemistry.' }],
+    },
+  });
+  await call('GET /api/v1/exams/{id}/remarks', {
+    as: jayaToken,
+    params: { id: exam.id },
+    query: { sectionId: A.id },
+  });
   await call('POST /api/v1/exams/{id}/lock', { as: admin, params: { id: exam.id } });
   await call('POST /api/v1/exams/{id}/unlock', { as: admin, params: { id: exam.id } });
   await call('POST /api/v1/exams/{id}/lock', { as: admin, record: false, params: { id: exam.id } });
@@ -1472,6 +1577,80 @@ async function main() {
   await call('DELETE /api/v1/exams/{id}', { as: admin, params: { id: draft.id } });
   await call('DELETE /api/v1/report-card-settings/logo', { as: admin });
 
+  // --- Public exams, progress reports, marks report (ADR-0042) --------------------------------
+  await call('POST /api/v1/public-exam-types/usual', { as: admin });
+  const olympiad = await call('POST /api/v1/public-exam-types', {
+    as: admin,
+    body: {
+      name: 'Science Olympiad',
+      code: 'OLY',
+      stage: 'ENTRANCE',
+      papers: [{ code: 'SCI', name: 'Science', maxMarks: 60 }],
+    },
+  });
+  await call('PATCH /api/v1/public-exam-types/{id}', {
+    as: admin,
+    params: { id: olympiad.id },
+    body: { name: 'National Science Olympiad' },
+  });
+  await call('DELETE /api/v1/public-exam-types/{id}', { as: admin, params: { id: olympiad.id } });
+  const publicTypes = await call('GET /api/v1/public-exam-types', { as: admin });
+  const ipe = publicTypes.find((t) => t.stage === 'FIRST_YEAR');
+  await call('POST /api/v1/public-exam-results/upload', {
+    as: admin,
+    body: {
+      typeId: ipe.id,
+      academicYearId: year.id,
+      dryRun: false,
+      fileName: 'jr-inter-ipe.csv',
+      rows: [
+        {
+          'Admission No': aaravDetails.admissionNo,
+          'Hall Ticket': '2658101234',
+          SAN: '96',
+          ENG: '91',
+          M1A: '74',
+          M1B: '72',
+          PHY: '58',
+          CHE: '57',
+          Result: 'PASS',
+        },
+        { 'Admission No': 'NOPE-9', 'Hall Ticket': '2658109999', SAN: '80' },
+      ],
+    },
+  });
+  const publicResults = await call('GET /api/v1/public-exam-results', {
+    as: admin,
+    query: { academicYearId: year.id, typeId: ipe.id },
+  });
+  const period = { from: '2026-06-01', to: '2027-03-31' };
+  await call('GET /api/v1/progress-reports/{studentId}', {
+    as: admin,
+    params: { studentId: aarav.id },
+    query: period,
+  });
+  await call('GET /api/v1/progress-reports/{studentId}/pdf', {
+    as: admin,
+    params: { studentId: aarav.id },
+    query: period,
+  });
+  await call('GET /api/v1/progress-reports', {
+    as: admin,
+    query: { sectionId: A.id, academicYearId: year.id, ...period },
+  });
+  await call('POST /api/v1/marks-report', {
+    as: admin,
+    body: {
+      studentIds: [aarav.id, students.Bhavya.id],
+      examTypeIds: [unitTest.id],
+      ...period,
+    },
+  });
+  await call('DELETE /api/v1/public-exam-results/{id}', {
+    as: admin,
+    params: { id: publicResults.items[0].id },
+  });
+
   // --- Portal (parent) ----------------------------------------------------------------------------
   const parent = await login('POST /api/v1/auth/login', 'srinivas.reddy@example.com', 'Parent@123');
   await call('GET /api/v1/portal/me', { as: parent });
@@ -1484,7 +1663,11 @@ async function main() {
   await call('POST /api/v1/portal/students/{id}/leave-requests', {
     as: parent,
     params: { id: aarav.id },
-    body: { fromDate: '2026-12-24', toDate: '2026-12-24', reason: 'Family function' },
+    body: {
+      fromDate: schoolDayAhead(10),
+      toDate: schoolDayAhead(10),
+      reason: 'Family function',
+    },
   });
   await call('GET /api/v1/portal/students/{id}/exams', { as: parent, params: { id: aarav.id } });
   await call('GET /api/v1/portal/students/{id}/exams/{examId}', {
@@ -1591,8 +1774,7 @@ async function main() {
   await call('GET /api/v1/auth/me', { as: 'not-a-token', expect: 401 });
   await call('POST /api/v1/auth/logout', { as: dtpToken });
 
-  mkdirSync('docs/api', { recursive: true });
-  writeFileSync(OUT, `${JSON.stringify(samples, null, 2)}\n`);
+  save();
   console.log(`Recorded ${Object.keys(samples).length} routes into ${OUT}.`);
   if (problems.length) {
     console.log(`\n${problems.length} calls answered unexpectedly:`);
@@ -1600,10 +1782,111 @@ async function main() {
   }
 }
 
+/**
+ * A school's consolidated report card (ADR-0043; only schools have it): a formative test (20 %)
+ * and the half-yearly exam (80 %) of class 3, then the same card in the parent portal.
+ */
+async function schoolReportCards(admin) {
+  const quiet = (route, options) => call(route, { as: admin, record: false, ...options });
+  const year = await quiet('POST /api/v1/academic-years', {
+    body: { name: '2026-27', startsOn: '2026-06-01', endsOn: '2027-03-31' },
+  });
+  await quiet('POST /api/v1/academic-years/{id}/activate', { params: { id: year.id } });
+  const branches = await quiet('GET /api/v1/branches');
+  const main = (branches.items ?? branches)[0];
+  const { classes } = await quiet('GET /api/v1/academic-structure');
+  const class3 = classes.find((c) => c.code === 'C3');
+  const section = await quiet('POST /api/v1/branches/{id}/sections', {
+    params: { id: main.id },
+    body: { parentId: class3.id, name: 'A', code: 'A' },
+  });
+  const maths = await quiet('POST /api/v1/subjects', { body: { name: 'Maths', code: 'MAT' } });
+  await quiet('PUT /api/v1/classes/{id}/subjects', {
+    params: { id: class3.id },
+    body: { subjectIds: [maths.id] },
+  });
+  const student = await quiet('POST /api/v1/students', {
+    body: {
+      branchId: main.id,
+      admissionNo: 'LF-101',
+      admissionDate: '2026-06-10',
+      enrolment: { academicYearId: year.id, classId: section.id },
+      guardians: [{ fullName: 'Joseph Mathew', relation: 'FATHER', phone: '9000000101' }],
+      fullName: 'Anna Joseph',
+      dateOfBirth: '2018-04-02',
+      gender: 'FEMALE',
+    },
+  });
+  const type = await quiet('POST /api/v1/exam-types', { body: { name: 'Term exam', code: 'TE' } });
+  const exams = [];
+  for (const [name, date, maxMarks, marks] of [
+    ['Formative 1', '2026-08-10', 20, 16],
+    ['Half-yearly', '2026-10-12', 100, 72],
+  ]) {
+    const exam = await quiet('POST /api/v1/exams', {
+      body: {
+        examTypeId: type.id,
+        academicYearId: year.id,
+        classId: class3.id,
+        name,
+        startsOn: date,
+        endsOn: date,
+        subjects: [{ subjectId: maths.id, maxMarks, passMarks: maxMarks * 0.35 }],
+        ...(exams.length ? { consolidatedExams: [{ examId: exams[0].id, weight: 20 }] } : {}),
+      },
+    });
+    await quiet('PUT /api/v1/exams/{id}/marks', {
+      params: { id: exam.id },
+      body: {
+        sectionId: section.id,
+        entries: [{ studentId: student.id, subjectId: maths.id, status: 'PRESENT', marks }],
+      },
+    });
+    // The exams on the card are locked before the exam that uses them.
+    await quiet('POST /api/v1/exams/{id}/lock', { params: { id: exam.id } });
+    exams.push(exam);
+  }
+  const halfYearly = exams[1].id;
+  await call('GET /api/v1/exams/{id}/consolidated-report-cards', {
+    as: admin,
+    params: { id: halfYearly },
+    query: { sectionId: section.id },
+  });
+  await call('GET /api/v1/exams/{id}/consolidated-report-cards/{studentId}', {
+    as: admin,
+    params: { id: halfYearly, studentId: student.id },
+  });
+  await quiet('POST /api/v1/students/{id}/portal-access', {
+    params: { id: student.id },
+    body: { for: 'STUDENT', email: 'anna.joseph@example.com', password: 'Student@123' },
+  });
+  // Not login(): its samples come from the parent of the Intermediate college.
+  const portal = await call('POST /api/v1/auth/login', {
+    record: false,
+    body: { email: 'anna.joseph@example.com', password: 'Student@123' },
+  });
+  let token = portal.accessToken;
+  if (portal.user.mustChangePassword) {
+    await call('POST /api/v1/auth/change-password', {
+      as: token,
+      record: false,
+      body: { currentPassword: 'Student@123', newPassword: 'Student@1234' },
+    });
+    const again = await call('POST /api/v1/auth/login', {
+      record: false,
+      body: { email: 'anna.joseph@example.com', password: 'Student@1234' },
+    });
+    token = again.accessToken;
+  }
+  await call('GET /api/v1/portal/students/{id}/exams/{examId}/consolidated-report-card', {
+    as: token,
+    params: { id: student.id, examId: halfYearly },
+  });
+}
+
 main().catch((error) => {
   console.error(error);
-  mkdirSync('docs/api', { recursive: true });
-  writeFileSync(OUT, `${JSON.stringify(samples, null, 2)}\n`);
+  save();
   console.log(`(partial) ${Object.keys(samples).length} routes recorded; problems so far:`);
   for (const p of problems) console.log(`  ${p}`);
   process.exit(1);

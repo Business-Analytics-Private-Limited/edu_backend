@@ -216,3 +216,25 @@ GET /api/v1/dashboard|Dashboard of the organization
 GET /api/v1/organization|Your organization's details
 GET /api/v1/organization/settings|Settings every screen needs (any staff user)
 PATCH /api/v1/organization|Change your organization's contact details
+POST /api/v1/report-card-settings/preview|Preview a report card with the settings as typed (PDF)
+GET /api/v1/report-card-settings/branches|Branches, and whether each has a signature and stamp
+GET /api/v1/report-card-settings/branches/{branchId}/{image}|A branch's signature or stamp (image)
+PUT /api/v1/report-card-settings/branches/{branchId}/{image}|Upload a branch's signature or stamp
+DELETE /api/v1/report-card-settings/branches/{branchId}/{image}|Remove a branch's signature or stamp
+GET /api/v1/exams/{id}/consolidated-report-cards|Schools: consolidated report cards in one PDF
+GET /api/v1/exams/{id}/consolidated-report-cards/{studentId}|Schools: one student's consolidated report card (PDF)
+GET /api/v1/exams/{id}/remarks|A section's class teacher remarks
+PUT /api/v1/exams/{id}/remarks|Save class teacher remarks
+GET /api/v1/public-exam-types|List public exams (IPE, JEE, NEET …) and their papers
+POST /api/v1/public-exam-types|Create a public exam with its papers
+POST /api/v1/public-exam-types/usual|Add the usual +2 public exams
+PATCH /api/v1/public-exam-types/{id}|Edit a public exam or its papers
+DELETE /api/v1/public-exam-types/{id}|Delete a public exam without results
+GET /api/v1/public-exam-results|List public exam results
+POST /api/v1/public-exam-results/upload|Upload a public exam result sheet (or only check it)
+DELETE /api/v1/public-exam-results/{id}|Delete a student's public exam result
+GET /api/v1/progress-reports|Progress reports of a section in one PDF
+GET /api/v1/progress-reports/{studentId}|One student's progress report (exams, ranks, CPI)
+GET /api/v1/progress-reports/{studentId}/pdf|One student's progress report (PDF)
+POST /api/v1/marks-report|Marks of chosen students in every exam of some types
+GET /api/v1/portal/students/{id}/exams/{examId}/consolidated-report-card|Portal: consolidated report card (PDF)

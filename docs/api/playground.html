@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EduPlatform API playground</title>
+<meta name="claude:search" content="Interactive API playground and reference for EduPlatform, a school and college management platform. Pick one of 13 flows in the order people use them, open a step, edit the request and see the answer, copy it as cURL. Like Swagger UI or Postman, arranged as step-by-step flows on stone and white panels.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--ink:light-dark(#14120f,#f1ede6);--panel:light-dark(#fff,#23201d);--soft:light-dark(#5b554c,#b3aa9d);--line:light-dark(#cbc5bb,#443e37);--hit:light-dark(#f4f1ec,#2f2b26);--brick:light-dark(#b93219,#ff8466);--on:light-dark(#fff,#1b100c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1500px;margin:auto;padding:0 max(16px,2.5vw)}
+header{padding:28px 0 20px;display:grid;gap:14px 28px;grid-template-columns:minmax(0,1fr) auto;align-items:end}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;margin:0 0 8px;letter-spacing:-.02em}
+h2{font-size:26px;line-height:1.15;margin:0 0 6px;letter-spacing:-.01em}
+h3{font-size:16px;margin:0 0 8px}
+p{margin:0;max-width:70ch}
+.soft{color:var(--soft)}
+code,textarea,pre,.path{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select{height:44px;border:1px solid var(--line);background:var(--panel);padding:0 12px;width:100%;border-radius:0;font-size:16px}
+textarea{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;width:100%;border:1px solid var(--line);background:var(--panel);padding:12px;line-height:1.5;min-height:120px;resize:vertical;border-radius:0;tab-size:2;font-size:13.5px}
+button{cursor:pointer;min-height:44px;border:1px solid var(--ink);background:none;padding:0 16px;font-weight:500}
+button.main{background:var(--brick);border-color:var(--brick);color:var(--on);font-weight:700}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
+.mode{display:flex}.mode button{border-right-width:0}.mode button:last-child{border-right-width:1px}
+.mode [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#modeNote{font-size:14px;margin-top:6px;max-width:48ch}
+.cols{display:grid;grid-template-columns:250px minmax(270px,340px) minmax(0,1fr);border-top:2px solid var(--ink);align-items:start}
+.cols>*{padding-top:18px}
+#flowsPane{padding-right:18px}
+#flows button{display:grid;grid-template-columns:1.6em 1fr;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);padding:9px 6px;font-weight:500;line-height:1.3}
+#flows button:hover,.step:hover{background:var(--hit)}
+#flows [aria-current=true]{background:var(--ink);color:var(--bg)}
+#flowPick{display:none}
+#steps{padding:18px 18px 40px;border-left:1px solid var(--line)}
+#steps p{font-size:15px;margin-bottom:12px}
+ol,ul{list-style:none;margin:0;padding:0}
+#main li{position:relative;padding-left:34px}
+#main li::before{content:attr(data-n);position:absolute;left:0;top:11px;width:24px;height:24px;border:2px solid var(--ink);background:var(--bg);display:grid;place-items:center;font-size:13px;font-weight:700;z-index:1}
+#main li::after{content:"";position:absolute;left:11px;top:24px;bottom:-24px;border-left:2px solid var(--ink)}
+#main li:last-child::after{display:none}
+#main li.done::before{background:var(--ink);color:var(--bg)}
+#main li.now::before{background:var(--brick);border-color:var(--brick);color:var(--on)}
+.step{display:block;width:100%;text-align:left;border:0;padding:9px 8px;line-height:1.3;font-weight:500;min-height:44px}
+.step small{display:block;color:var(--soft);font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;margin-top:2px}
+.step[aria-current=true]{background:var(--panel);box-shadow:inset 0 0 0 2px var(--brick)}
+#steps h3{margin:22px 0 4px}
+#desk{background:var(--panel);padding:20px clamp(16px,2vw,28px) 28px;min-height:70vh}
+.line{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.verb{font-weight:700;border:2px solid var(--ink);padding:1px 8px;font-size:14px}
+.verb.DELETE{border-color:var(--brick);color:var(--brick)}
+.path{overflow-wrap:anywhere;font-size:15px}
+.facts{margin:8px 0 18px;font-size:15px}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:22px}
+.field{display:block;margin-bottom:10px;font-size:14px;font-weight:500}
+.field small{font-weight:400;color:var(--soft);font-size:13px}
+.params{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:0 12px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+pre{margin:0;overflow:auto;background:var(--hit);padding:12px;max-height:560px;line-height:1.5;tab-size:2}
+.status{font-weight:700;padding:2px 10px;border:2px solid var(--ink)}.status.bad{border-color:var(--brick);color:var(--brick)}
+#answers{margin-bottom:10px}#answers button{min-height:44px;font-size:14px}#answers [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.msg{font-size:14px;margin:8px 0;color:var(--soft)}
+.err{color:var(--brick);font-weight:500}
+details{margin-top:24px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;font-weight:700;min-height:32px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 10px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td code{overflow-wrap:anywhere}
+.next{border-top:2px solid var(--ink);margin-top:24px;padding-top:14px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+footer{padding:22px 0 40px;font-size:14px;color:var(--soft)}
+@media(max-width:1180px){.cols{grid-template-columns:minmax(240px,300px) minmax(0,1fr)}#flowsPane{grid-column:1/-1;padding:14px 0}#flows{display:none}#search{margin:0}#flowsPane{display:grid;grid-template-columns:1fr 1fr;gap:12px}#flowPick{display:block}#steps{padding-left:0;border:0}}
+@media(max-width:760px){header,.cols{grid-template-columns:minmax(0,1fr)}#steps{padding:0 0 18px}#desk{margin:0 calc(-1*max(16px,2.5vw))}#flowsPane{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div><h1>EduPlatform API playground</h1>
+  <p id="lead">Every endpoint in the order people use it, from creating an organization to moving students to the next year. Pick a flow, open a step, change the request and send it.</p></div>
+  <div><div class="mode" role="group" aria-label="Where answers come from"><button id="sampleMode" aria-pressed="true">Recorded answers</button><button id="liveMode" aria-pressed="false" disabled>Live server</button></div>
+  <p id="modeNote" class="soft">Answers were recorded from a real run on made-up data. Nothing is sent.</p></div>
+</header>
+<div class="cols">
+  <nav id="flowsPane" aria-label="Flows">
+    <label class="field">Find an endpoint<input id="search" type="search" placeholder="e.g. marks" autocomplete="off"></label>
+    <label id="flowPick" class="field">Flow<select id="flowSelect"></select></label>
+    <div id="flows"></div>
+  </nav>
+  <section id="steps" aria-label="Steps"><p>Loading the endpoints…</p></section>
+  <main id="desk"></main>
+</div>
+<footer>Names, phone numbers, passwords and ids in the samples are made up. Long lists are cut to three rows.</footer>
+</div>
+<script src="playground.js"></script>
+</body>
+</html>

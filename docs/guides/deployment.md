@@ -41,7 +41,7 @@ The frontend apps and the API are deployed independently, each on its own domain
 - `npm run db:migrate` runs in the deploy pipeline before the new services start (it migrates every service's database).
 - Only the gateway is public. Exception: biometric devices reach the Attendance service's `/iclock/...` directly (or through a path on the gateway's host that forwards there).
 - An existing installation on the old single database is upgraded once with `scripts/split-database.mjs` (ADR-0040), after a backup.
-- **Back up every service's database** (nine of them) and `STORAGE_DIR` together.
+- **Back up every service's database** (eight of them; the gateway and Portal have none) and `STORAGE_DIR` together.
 - Log in as the seeded super admin: the console makes you choose a new password at once. Then turn on **two-step login** (Account page).
 - The web server in front of the web apps (nginx, ...) must **set** `X-Forwarded-For` to the visitor's address (`proxy_set_header X-Forwarded-For $remote_addr;`), not pass on what the browser sent; otherwise a visitor can pick their own address and dodge the per-address limit (ADR-0028).
 - `STORAGE_DIR` on a persistent disk (not inside the app's folder that a new release replaces), readable only by the API's user.

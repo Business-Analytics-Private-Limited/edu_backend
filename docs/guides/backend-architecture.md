@@ -25,14 +25,14 @@ This guide explains how the backend is built **today**: one gateway and nine ser
 
 | Service | Port | Database | Owns (tables and endpoints) | Module(s) |
 |---|---|---|---|---|
-| `gateway` | 3000 | none | the public address; `/api/docs`, `/api/v1/health` | — |
+| `gateway` | 3000 | none | the public address; `/api/docs`, `/api/playground`, `/api/v1/health` | — |
 | `tenant` | 3101 | `eduplatform_tenant` | organizations, settings, modules switched on; `/super-admin/organizations`, `/organization`, `/dashboard` | Platform |
 | `identity` | 3102 | `eduplatform_identity` | super admins, staff users, sessions, roles, permissions, portal logins, two-factor, password reset; `/auth`, `/users`, `/roles` | Access |
 | `academic` | 3103 | `eduplatform_academic` | branches, branch groups, years, structure, sections, subjects, chapters, calendar | Academic |
 | `students` | 3104 | `eduplatform_students` | students, guardians, placements, imports, promotion, document types and documents, portal access | Students |
 | `attendance` | 3105 | `eduplatform_attendance` | settings, periods, shifts, registers, staff, leave, devices and punches, imports, alerts, reports | Attendance |
-| `evaluation` | 3106 | `eduplatform_evaluation` | exam types, exams, marks, uploads, grading schemes, report cards, overviews | Evaluation |
-| `files` | 3107 | `eduplatform_files` | uploaded files (student documents) | Files |
+| `evaluation` | 3106 | `eduplatform_evaluation` | exam types, exams, marks, uploads, grading schemes, overviews, public exams, progress reports, remarks, report card settings | Evaluation |
+| `files` | 3107 | `eduplatform_files` | uploaded files (student documents, logos, signatures, stamps) | Files |
 | `audit` | 3108 | `eduplatform_audit` | the audit log of every service | Audit |
 | `portal` | 3109 | none | what parents and students see, read from the other services | Portal |
 
@@ -87,7 +87,7 @@ libs/common/src/          shared code: decorators, guards, clients, events, audi
                           permissions.ts, services.ts, prisma helpers, testing helpers
 test/                     end-to-end tests: every service and the gateway on temporary databases
 scripts/                  database setup, migrations, start, split-database, API samples
-docs/                     product, modules, ADRs, guides, api/ (Postman + OpenAPI)
+docs/                     product, modules, ADRs, guides, api/ (flows, playground, Postman, OpenAPI)
 KT/                       the onboarding guide (HTML and PDF) and the screens PowerPoint
 ```
 
@@ -100,7 +100,7 @@ KT/                       the onboarding guide (HTML and PDF) and the screens Po
 | Run the built code | `npm run build`, then `npm start` |
 | Everything in Docker | `docker compose up --build` (PostgreSQL, migrations, seeds, services, gateway) |
 | Is it up? | `GET http://localhost:3000/api/v1/health`: `ok` per service |
-| API docs | http://localhost:3000/api/docs (every service, joined), or [docs/api](../api/README.md) |
+| API docs | http://localhost:3000/api/docs (every service, joined); step by step with an editable request: http://localhost:3000/api/playground; to read: [docs/api](../api/README.md) |
 | Look at one database | `npm run db:studio -- attendance` |
 
 Settings (`.env`, see `.env.example`): `DATABASE_URL` / `DIRECT_DATABASE_URL` name the **base** database (`…/eduplatform`); each service adds its own suffix (`eduplatform_students`). `<SERVICE>_DATABASE_URL` overrides one service. `<SERVICE>_URL` (e.g. `STUDENTS_URL`) tells the gateway and the other services where a service runs; the defaults are `http://localhost:<port>`. `INTERNAL_SECRET` signs the caller context and must be the same everywhere. `JWT_SECRET` is only needed by Identity.
@@ -112,7 +112,7 @@ Settings (`.env`, see `.env.example`): `DATABASE_URL` / `DIRECT_DATABASE_URL` na
 3. **Endpoint:** controller method with an access decorator, DTO with class-validator rules, service method that filters by organization and checks the place, and `AuditService.log` in the same transaction for every create, update and delete.
 4. **Need another service's data?** Add a method to its client in `libs/common/src/clients` and an `@InternalOnly()` route in that service. Need to react to something? Add the event to `subscriptions.ts` and a handler with `events.on(…)`.
 5. **Tests** (next section), then `npm run lint && npm run typecheck && npm run test:cov && npm run test:e2e`.
-6. **API reference:** run `node scripts/api-samples.mjs` and `node scripts/api-collection.mjs` on sample databases (see [docs/api](../api/README.md#how-these-files-are-made)), so Postman and OpenAPI keep up.
+6. **API reference:** put the endpoint in a flow (`scripts/api-flows.mjs`), then run `node scripts/api-samples.mjs` and `node scripts/api-collection.mjs` on sample databases (see [docs/api](../api/README.md#how-these-files-are-made)), so the playground, Postman and OpenAPI keep up.
 
 [adding-a-feature.md](adding-a-feature.md) walks through all of this with a real example.
 
@@ -127,7 +127,7 @@ Settings (`.env`, see `.env.example`): `DATABASE_URL` / `DIRECT_DATABASE_URL` na
 
 Every feature has an **isolation test**: data of organization A is invisible from organization B, and a branch admin can't reach another branch.
 
-Today: 651 unit tests (98 % of lines) and 198 end-to-end tests pass.
+Today: 698 unit tests (98 % of lines) and 211 end-to-end tests pass.
 
 ## 8. Upgrading an installation from the single database
 

@@ -11,6 +11,7 @@ async function bootstrap() {
   await app.listen(port);
   Logger.log(`Gateway on http://localhost:${port}/api/v1`, 'Bootstrap');
   Logger.log(`API documentation on http://localhost:${port}/api/docs`, 'Bootstrap');
+  Logger.log(`API playground on http://localhost:${port}/api/playground`, 'Bootstrap');
 }
 
 void bootstrap();

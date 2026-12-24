@@ -72,7 +72,8 @@ export const attendanceManifest: ModuleManifest = {
 | **academic** | Structure template: `junior_college_v1` (v1), `degree_v1`, `engineering_v1`, `school_v1` (v3) | Section capacity, subject mapping | — |
 | **students** | Admission-number mode: `manual` · `auto_pattern` (e.g. `{INST}{YY}{SEQ:4}`) | Required fields, custom fields, categories, document types | academic |
 | **attendance** | `manual` · `biometric` (v1); `rfid` · `qr` · `mobile_geo` (planned) | Per organization, overridden per branch (ADR-0039): daily or period-wise; lock days; threshold and alert channels; manual / biometric merge rule; periods, shifts (late, half day, early leave), working-day exceptions | academic, students |
-| **portal** | Parent login · student login (each can be switched on separately) | Which sections are visible (profile, attendance, later results / fees) | students |
+| **portal** | Parent login · student login (each can be switched on separately) | Which sections are visible (profile, attendance, documents, results and report cards; later fees) | students |
+| **evaluation** | Marks by hand · CSV upload; exam and consolidated report cards; +2 public exams and progress reports ([evaluation.md](modules/evaluation.md)) | Exam types, grading schemes, report card design with a signature and stamp per branch; reports by organization type (ADR-0043) | academic, students |
 | **imports** | CSV · Excel templates | Duplicate handling (skip / update) | students, academic |
 
 ## 5.5 Attendance design

@@ -42,6 +42,10 @@ npm run dev         # every service and the gateway; the API on http://localhost
 
 ## 4. Try it
 
+**In the API playground** (easiest): open http://localhost:3000/api/playground, press *Live server* and follow flow 1 (set up an organization), then flow 2 (log in), and so on. Every step comes filled in; the token and the ids of earlier answers are put in for you. *Recorded answers* shows what the API answers without sending anything.
+
+**In Swagger**
+
 1. Open http://localhost:3000/api/docs.
 2. `POST /api/v1/auth/super-admin/login` → *Try it out* → your `SEED_SUPER_ADMIN_EMAIL` and `SEED_SUPER_ADMIN_PASSWORD` → *Execute*. Copy `accessToken`. The first time, the seeded password must be changed before anything else (`POST /api/v1/auth/change-password`), or simply log in to the console at http://localhost:3003, which asks for it (ADR-0028).
 3. Press **Authorize** (top right), paste the token.
@@ -51,10 +55,10 @@ npm run dev         # every service and the gateway; the API on http://localhost
 The token is kept when the page reloads. Super admin routes need the super admin's token; everything else needs an organization user's token.
 
 **Postman**
-1. *Import → Link →* `http://localhost:3000/api/docs-json` → *Import*. You get one collection with a folder per area (Login, Super admin, Organization, Students, …), and `{{baseUrl}}` is already `http://localhost:3000`.
-2. Send *Login → POST /api/v1/auth/super-admin/login* (or */auth/login*) with an email and password in the body, and copy `accessToken` from the answer.
+1. *Import* → the file `docs/api/EduPlatform.postman_collection.json`. You get one collection with a folder per flow (Set up an organization, Log in, Build the academic year, …), a sample answer for every request, and `{{baseUrl}}` is already `http://localhost:3000`. (*Import → Link →* `http://localhost:3000/api/docs-json` also works: without samples, one folder per area.)
+2. In *Set up an organization* or *Log in*, send *POST /api/v1/auth/super-admin/login* (or */auth/login*) with an email and password in the body, and copy `accessToken` from the answer.
 3. Open the collection → *Authorization* → type **Bearer Token** → paste the token (or put it in the collection variable `bearerToken`). Every request in the collection uses it.
-4. After the API changes, import the link again to get the new routes.
+4. After the API changes, import the file again to get the new routes.
 
 ## 5. Everyday commands
 

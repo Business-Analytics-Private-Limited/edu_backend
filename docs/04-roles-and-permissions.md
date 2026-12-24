@@ -77,7 +77,7 @@ Every organization has these roles. Each is given to a user **at a place** (the 
 
 The starting permissions are in `apps/identity/src/modules/roles/predefined-roles.ts`; after that, the database (`role_templates`) is the source of truth.
 
-**Parent and Student** are not given from the Users page. Their logins will be created from a student's record (Students module), linked to that student, so a parent sees only their own children and a student only themselves. Until then the API refuses to assign them.
+**Parent and Student** are not given from the Users page. Staff give the logins on a student's page (Portal module, [portal.md](modules/portal.md)), linked to that student, so a parent sees only their own children and a student only themselves. The Users page and `/users/:id/roles` refuse to assign them.
 
 ## 4.6 Several roles per user
 

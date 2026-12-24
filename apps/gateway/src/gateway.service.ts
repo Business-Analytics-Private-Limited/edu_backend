@@ -13,6 +13,8 @@ import { forward } from './proxy';
 import { requestIdOf } from './request-id';
 import { RouteTableService } from './route-table.service';
 
+const FORGET_AFTER = ['/api/v1/auth/logout', '/api/v1/auth/change-password'];
+
 @Injectable()
 export class GatewayService {
   private readonly logger = new Logger('Gateway');
@@ -46,8 +48,9 @@ export class GatewayService {
       clientIp: req.socket.remoteAddress,
       headers: { 'x-request-id': requestId, ...context },
     });
-    // A token used to log out is no good any more, even within the cache time.
-    if (path === '/api/v1/auth/logout' && res.statusCode < 300) this.callers.forget(req);
+    // After a logout the token is no good any more, and after a password change the person no longer
+    // has a temporary password: ask Identity again, even within the cache time.
+    if (FORGET_AFTER.includes(path) && res.statusCode < 300) this.callers.forget(req);
 
     this.logger.log(
       JSON.stringify({
