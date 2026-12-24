@@ -5592,7 +5592,7 @@ Response `200`:
 
 | Method | Path | What it does | Who may call |
 |---|---|---|---|
-| `POST` | `/api/v1/attendance/bandh` | Mark a bandh: students without a mark that day become HOLIDAY | Permission `attendance.record.mark` |
+| `POST` | `/api/v1/attendance/bandh` | Mark a bandh: students without a mark that day become HOLIDAY | Permission `attendance.calendar.update` |
 | `GET` | `/api/v1/attendance/dashboard` | Attendance dashboard for the user's role | Any staff user of the organization |
 | `GET` | `/api/v1/attendance/history` | Every version of a student's mark for a day | Permission `attendance.record.view` |
 | `GET` | `/api/v1/attendance/section-report` | A section's attendance over a date range | Permission `attendance.report.view` |

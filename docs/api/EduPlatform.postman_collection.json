@@ -9535,7 +9535,7 @@
                   "variable": [],
                   "query": []
                 },
-                "description": "**Who may call:** Permission `attendance.record.mark`.\n\nServed by the **attendance** service.",
+                "description": "**Who may call:** Permission `attendance.calendar.update`.\n\nServed by the **attendance** service.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"branchId\": \"01a2a718-b9cc-7191-a2a5-6dfd94da99b6\",\n  \"date\": \"2026-12-23\",\n  \"reason\": \"Statewide bandh\"\n}",

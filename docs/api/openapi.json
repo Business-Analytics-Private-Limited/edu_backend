@@ -4070,8 +4070,8 @@
           "Attendance"
         ],
         "summary": "Mark a bandh: students without a mark that day become HOLIDAY",
-        "description": "**Who may call:** Permission `attendance.record.mark`.\n\nServed by the **attendance** service.",
-        "x-permission": "attendance.record.mark",
+        "description": "**Who may call:** Permission `attendance.calendar.update`.\n\nServed by the **attendance** service.",
+        "x-permission": "attendance.calendar.update",
         "requestBody": {
           "content": {
             "application/json": {
@@ -4079,9 +4079,13 @@
                 "branchId": "01a2a718-b9cc-7191-a2a5-6dfd94da99b6",
                 "date": "2026-12-23",
                 "reason": "Statewide bandh"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/MarkBandhDto"
               }
             }
-          }
+          },
+          "required": true
         }
       }
     },
@@ -21236,6 +21240,29 @@
           "fromDate",
           "toDate",
           "reason"
+        ]
+      },
+      "MarkBandhDto": {
+        "type": "object",
+        "properties": {
+          "branchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "date": {
+            "type": "string",
+            "example": "2026-12-24"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Shown on the marks. Required for a day older than the lock.",
+            "minLength": 0,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "branchId",
+          "date"
         ]
       }
     },
