@@ -1,0 +1,187 @@
+// =================================================================================================
+// IDENTITY SERVICE DATABASE (ADR-0040): who logs in (super admins, organization staff, parents and students), their login sessions, roles and where each role applies.
+// How to change it: see apps/audit/prisma/schema.prisma.
+// =================================================================================================
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../node_modules/@eduplatform/prisma-identity"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+/// People at EduPlatform who use the super admin console. Not part of any organization.
+model SuperAdmin {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  name               String
+  email              String    @unique
+  passwordHash       String    @map("password_hash")
+  isActive           Boolean   @default(true) @map("is_active")
+  /// A password chosen by someone else (the seed): it must be changed at the next login.
+  mustChangePassword Boolean   @default(true) @map("must_change_password")
+  /// Failed logins in a row; at 5 the account is locked for 15 minutes (ADR-0028).
+  failedLogins       Int       @default(0) @map("failed_logins")
+  lockedUntil        DateTime? @map("locked_until") @db.Timestamptz
+  /// Two-step login: the authenticator app's secret, ENCRYPTED (src/common/secret-box.ts).
+  totpSecret         String?   @map("totp_secret")
+  totpEnabled        Boolean   @default(false) @map("totp_enabled")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  sessions LoginSession[]
+
+  @@map("super_admins")
+}
+
+/// The PREDEFINED ROLES (Director, Principal, ...), managed by the super admin. Every
+/// organization gets a copy of each (Role.templateKey), which it may customize (ADR-0029).
+/// The built-in ones come from src/modules/roles/predefined-roles.ts when the app starts; the
+/// super admin can create more (ADR-0030).
+model RoleTemplate {
+  key         String   @id // e.g. "principal"
+  name        String
+  description String
+  permissions String[]
+  /// false for Parent and Student: those logins come from a student's record, not the Users page.
+  assignable  Boolean  @default(true)
+  /// true = comes with EduPlatform (predefined-roles.ts) and can't be deleted; false = created
+  /// by the super admin in the console.
+  builtIn     Boolean  @default(true) @map("built_in")
+  sortOrder   Int      @default(0) @map("sort_order")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  roles Role[]
+
+  @@map("role_templates")
+}
+
+/// A set of permissions, e.g. "Organization admin" or "Teacher". Each organization has its own.
+model Role {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String
+  description    String?
+  /// Permission keys, e.g. ["access.user.view", "students.student.create"].
+  /// The full list is in libs/common/src/permissions.ts.
+  permissions    String[]
+  /// Set for a predefined role (copy of a RoleTemplate); empty for the organization's own roles.
+  templateKey    String?  @map("template_key")
+  /// The organization changed this predefined role's permissions (ADR-0029): the super admin's
+  /// changes no longer overwrite them, until it is reset to EduPlatform's version.
+  customized     Boolean  @default(false)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  template RoleTemplate? @relation(fields: [templateKey], references: [key], onDelete: Restrict)
+  users    UserRole[]
+
+  @@unique([organizationId, name])
+  @@unique([organizationId, templateKey])
+  @@map("roles")
+}
+
+/// A person who logs in to an organization: admins, office staff, teachers.
+model User {
+  id                 String     @id @default(uuid(7)) @db.Uuid
+  organizationId     String     @map("organization_id") @db.Uuid
+  name               String
+  /// Login email, unique across EduPlatform.
+  email              String     @unique
+  passwordHash       String     @map("password_hash")
+  status             UserStatus @default(ACTIVE)
+  kind               UserKind   @default(STAFF)
+  /// A parent's login: the guardian record in the Students service (they see all of that
+  /// guardian's children).
+  guardianId         String?    @unique @map("guardian_id") @db.Uuid
+  /// A student's login: their own record in the Students service.
+  studentId          String?    @unique @map("student_id") @db.Uuid
+  lastLoginAt        DateTime?  @map("last_login_at") @db.Timestamptz
+  /// A temporary password from an admin: it must be changed at the next login (ADR-0028).
+  mustChangePassword Boolean    @default(true) @map("must_change_password")
+  /// Failed logins in a row; at 5 the account is locked for 15 minutes.
+  failedLogins       Int        @default(0) @map("failed_logins")
+  lockedUntil        DateTime?  @map("locked_until") @db.Timestamptz
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  roles    UserRole[]
+  sessions LoginSession[]
+
+  @@index([organizationId])
+  @@map("users")
+}
+
+/// Which roles a user has, and WHERE each one applies (a "role assignment", ADR-0030):
+///   no branch  -> the whole organization
+///   branchId   -> one branch only (a branch of the Academic service, by id)
+/// A user can have several, e.g. Principal AND Branch admin at KPHB, Senior faculty at two
+/// branches. They may do what each role allows, in that role's place.
+model UserRole {
+  id             String  @id @default(uuid(7)) @db.Uuid
+  userId         String  @map("user_id") @db.Uuid
+  roleId         String  @map("role_id") @db.Uuid
+  organizationId String  @map("organization_id") @db.Uuid
+  branchId       String? @map("branch_id") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id])
+  role Role @relation(fields: [roleId], references: [id])
+
+  @@index([userId])
+  @@index([roleId])
+  @@index([organizationId])
+  @@index([branchId])
+  @@map("user_roles")
+}
+
+/// One login (ADR-0028). The token carries the session's id and is only accepted while the
+/// session hasn't ended or expired: logging out ends it at once. Platform table (no row security):
+/// it is only ever read by its id, from a signed token.
+model LoginSession {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  superAdminId String?   @map("super_admin_id") @db.Uuid
+  userId       String?   @map("user_id") @db.Uuid
+  /// The address the login came from.
+  ip           String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz
+  endedAt      DateTime? @map("ended_at") @db.Timestamptz
+
+  superAdmin SuperAdmin? @relation(fields: [superAdminId], references: [id], onDelete: Cascade)
+  user       User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([superAdminId])
+  @@index([userId])
+  @@map("login_sessions")
+}
+
+/// Events waiting to be sent to other services (every service has this table; ADR-0040).
+model OutboxEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  name        String
+  payload     Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz
+  attempts    Int       @default(0)
+  lastTriedAt DateTime? @map("last_tried_at") @db.Timestamptz
+  lastError   String?   @map("last_error")
+
+  @@index([sentAt, createdAt])
+  @@map("outbox_events")
+}
+
+/// STAFF works in the web app with roles; PARENT and STUDENT use the portal and only see the
+/// students they are linked to (ADR-0022).
+enum UserKind {
+  STAFF
+  PARENT
+  STUDENT
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE // can't log in
+}

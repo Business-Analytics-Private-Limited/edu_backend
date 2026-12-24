@@ -1,0 +1,109 @@
+// =================================================================================================
+// TENANT SERVICE DATABASE (ADR-0040): organizations, their settings and the modules switched on for them.
+// How to change it: see apps/audit/prisma/schema.prisma.
+// =================================================================================================
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../node_modules/@eduplatform/prisma-tenant"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+/// The modules an organization can be given (Students, Attendance, ...). Filled by prisma/seed.ts.
+model Module {
+  key         String   @id // e.g. "students"
+  name        String
+  description String
+  /// Modules that must be switched on first, e.g. attendance needs ["academic", "students"].
+  dependsOn   String[] @map("depends_on")
+  sortOrder   Int      @default(0) @map("sort_order")
+
+  organizations OrganizationModule[]
+
+  @@map("modules")
+}
+
+/// A customer of EduPlatform: one organization = one tenant, with one or more branches.
+model Organization {
+  id                 String             @id @default(uuid(7)) @db.Uuid
+  name               String
+  /// Short unique name, e.g. "sri-vidya". Lowercase letters, digits and dashes.
+  slug               String             @unique
+  /// Short code, e.g. "SVJC": used in admission numbers ({CODE}).
+  code               String
+  type               OrganizationType
+  contactName        String?            @map("contact_name")
+  contactEmail       String?            @map("contact_email")
+  contactPhone       String?            @map("contact_phone")
+  status             OrganizationStatus @default(ACTIVE)
+  /// The names of the academic structure's levels, top to bottom (the number is fixed by the type;
+  /// the organization may rename them), e.g. ["Year", "Group", "Stream", "Section"].
+  levelNames         String[]           @map("level_names")
+  /// Days without classes every week: 0 = Sunday ... 6 = Saturday.
+  weeklyOffDays      Int[]              @default([0]) @map("weekly_off_days")
+  /// Decides what "today" is (attendance), e.g. "Asia/Kolkata".
+  timeZone           String             @default("Asia/Kolkata") @map("time_zone")
+  admissionNumbering AdmissionNumbering @default(MANUAL) @map("admission_numbering")
+  /// For AUTOMATIC numbering, e.g. "{CODE}{YY}{SEQ:4}" -> "SVJC260001".
+  admissionNoPattern String?            @map("admission_no_pattern")
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  modules OrganizationModule[]
+
+  @@map("organizations")
+}
+
+/// Which modules the super admin switched on for an organization.
+model OrganizationModule {
+  organizationId String   @map("organization_id") @db.Uuid
+  moduleKey      String   @map("module_key")
+  enabled        Boolean  @default(true)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  module       Module       @relation(fields: [moduleKey], references: [key])
+
+  @@id([organizationId, moduleKey])
+  @@map("organization_modules")
+}
+
+/// Events waiting to be sent to other services (every service has this table; ADR-0040).
+model OutboxEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  name        String
+  payload     Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz
+  attempts    Int       @default(0)
+  lastTriedAt DateTime? @map("last_tried_at") @db.Timestamptz
+  lastError   String?   @map("last_error")
+
+  @@index([sentAt, createdAt])
+  @@map("outbox_events")
+}
+
+enum OrganizationStatus {
+  ACTIVE
+  SUSPENDED // its users can't log in; data is kept
+}
+
+/// What kind of institution an organization is (ADR-0030). It decides the academic structure's
+/// levels (src/modules/academic/presets.ts) and is chosen by the super admin.
+enum OrganizationType {
+  SCHOOL // Nursery ... Class 10: Class -> Section
+  INTERMEDIATE // Junior / Senior / Long Term -> Group -> Stream -> Section
+  DEGREE // Course -> Specialization -> Year -> Section
+  ENGINEERING // the same as DEGREE (B.Tech -> CSE -> 1st Year -> Section)
+}
+
+/// How a new student gets an admission number (ADR-0030).
+enum AdmissionNumbering {
+  AUTOMATIC // from the organization's pattern; numbers typed in are ignored
+  MANUAL // typed in the admission form / the import sheet; required
+}
