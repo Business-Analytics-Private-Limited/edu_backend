@@ -34,6 +34,7 @@ import { decryptDeviceSecret, encryptDeviceSecret, hashSecret, newSecret } from 
 import { atLocalTime, localDay } from './attendance-rules';
 import { AttendanceSettingsService } from './attendance-settings.service';
 import { BiometricAdapterRegistry } from './adapters/biometric-adapter.registry';
+import { assertPublicUrl } from './adapters/device-request';
 import { DeviceLogsService } from './device-logs.service';
 import { PunchesService } from './punches.service';
 import { addDays, parseDay, todayIn } from './working-days';
@@ -141,6 +142,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
       if (syncMode === 'PULL' && !dto.pullUrl) {
         throw new BadRequestException('Pull URL is required for PULL biometric devices');
       }
+      if (dto.pullUrl) assertPublicUrl(dto.pullUrl.trim());
       const secret = newSecret();
       const device = await db.attendanceDevice.create({
         data: {
@@ -182,6 +184,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.forOrganization(organizationId, async (db) => {
       const device = await this.find(db, organizationId, id, actor, 'attendance.device.update');
       const { apiPassword, adapterConfig, pullUrl, apiUsername, ...rest } = dto;
+      if (pullUrl) assertPublicUrl(pullUrl.trim());
       const after = await db.attendanceDevice.update({
         where: { id },
         data: {

@@ -515,6 +515,18 @@ describe('Biometric Pull Adapters & Auto-Mapping', () => {
     expect(res2.punches[0].deviceUserId).toBe('E99');
   });
 
+  it("refuses a Pull URL inside the server's own network", async () => {
+    const env = await withDevice();
+    const inside = { syncMode: 'PULL', protocol: 'JSON_REST', pullUrl: 'http://10.0.0.5/logs' };
+    await expect(
+      env.devices.create(ORG, { ...gate, serialNo: 'SN-2', ...inside } as never, admin),
+    ).rejects.toThrow('public address');
+    await expect(
+      env.devices.update(ORG, env.device.id, { pullUrl: inside.pullUrl } as never, admin),
+    ).rejects.toThrow('public address');
+    expect(env.db.rows.attendanceDevice).toHaveLength(1);
+  });
+
   it('auto-maps deviceUserId by Student.admissionNo when autoMapByAdmissionNo is enabled', async () => {
     const env = setup();
     env.students.byAdmissionNos.mockResolvedValue([

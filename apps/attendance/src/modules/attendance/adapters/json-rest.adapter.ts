@@ -12,6 +12,7 @@ import {
   type BiometricPunchPayload,
   type PullDeviceConfig,
 } from './biometric-adapter.interface';
+import { requestDevice } from './device-request';
 
 const USER_FIELDS = [
   'deviceUserId',
@@ -91,13 +92,8 @@ export class JsonRestAdapter implements BiometricAdapter {
     }
 
     try {
-      const res = await fetch(url, {
-        method,
-        headers,
-        body,
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      const json = (await res.json()) as unknown;
+      const res = await requestDevice(url, { method, headers, body, timeoutMs });
+      const json = JSON.parse(res.text) as unknown;
       return this.parseJsonResponse(res.status, json, Date.now() - started, cfg, tzOffset);
     } catch (error) {
       return {
