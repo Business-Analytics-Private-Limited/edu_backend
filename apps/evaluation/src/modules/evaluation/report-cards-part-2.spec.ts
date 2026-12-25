@@ -247,7 +247,7 @@ describe('internal exams', () => {
     expect(got.internalExams).toMatchObject([{ id: internal, name: 'Internal', status: 'OPEN' }]);
     expect(got).toMatchObject({ consolidatedExams: [], ownWeight: null });
 
-    const results = await env.marks.results(ORG, main, undefined, admin);
+    const results = await env.marks.results(ORG, main, {}, admin);
     expect(results.subjects[0]).toMatchObject({ maxMarks: 100, passMarks: 35 });
     const [ravi, sita] = results.students;
     expect(ravi).toMatchObject({ total: 85, maxTotal: 100, result: 'PASS', examRank: 1 });
@@ -260,9 +260,7 @@ describe('internal exams', () => {
       split: { internal: '15', external: '70' },
     });
     // The internal exam by itself is as before.
-    expect((await env.marks.results(ORG, internal, undefined, admin)).students[0].maxTotal).toBe(
-      20,
-    );
+    expect((await env.marks.results(ORG, internal, {}, admin)).students[0].maxTotal).toBe(20);
   });
 
   it('keep the result incomplete until every mark is in', async () => {
@@ -270,7 +268,7 @@ describe('internal exams', () => {
     const internal = await env.exam('Internal', '2026-08-01', 20);
     const main = await env.exam('Final', '2026-09-10', 80, { internalExamIds: [internal] });
     await env.mark(main, { ravi: 70 });
-    const results = await env.marks.results(ORG, main, undefined, admin);
+    const results = await env.marks.results(ORG, main, {}, admin);
     expect(results.students.map((s) => s.result)).toEqual(['INCOMPLETE', 'INCOMPLETE']);
     const last = drawn();
     await env.cards.one(ORG, main, 'ravi', admin);

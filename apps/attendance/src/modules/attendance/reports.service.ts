@@ -226,25 +226,39 @@ export class ReportsService {
   private async studentPercentage(ctx: Ctx, onlyDefaulters: boolean): Promise<ReportTable> {
     const { from, to, label } = this.range(ctx);
     const tree = await this.academic.classTree(ctx.organizationId);
-    const records = await ctx.db.attendanceRecord.findMany({
+    // Counted by the database: a year of a large branch is a million records.
+    const groups = await ctx.db.attendanceRecord.groupBy({
+      by: ['studentId', 'classId', 'status'],
       where: {
         ...(ctx.query.classId ? { classId: ctx.query.classId } : { branchId: ctx.branch.id }),
         date: { gte: from, lte: to },
         period: 0,
         isCurrent: true,
       },
-      select: { studentId: true, classId: true, status: true, date: true },
+      _count: { _all: true },
+      _max: { date: true },
     });
-    const ids = [...new Set(records.map((r) => r.studentId))];
-    const people = await this.students.many(ctx.organizationId, ids);
+    // Each student's counts, and the section of their latest day.
+    const byStudent = new Map<string, { counts: Counts; classId: string; latest: Date }>();
+    for (const g of groups) {
+      const latest = g._max.date!;
+      const mine = byStudent.get(g.studentId) ?? {
+        counts: emptyCounts(),
+        classId: g.classId,
+        latest,
+      };
+      mine.counts[g.status] += g._count._all;
+      if (latest > mine.latest) Object.assign(mine, { classId: g.classId, latest });
+      byStudent.set(g.studentId, mine);
+    }
+    const people = await this.students.many(ctx.organizationId, [...byStudent.keys()]);
     let rows = people.map((p) => {
-      const mine = records.filter((r) => r.studentId === p.id);
-      const latest = mine.reduce((a, b) => (b.date > a.date ? b : a), mine[0]);
+      const mine = byStudent.get(p.id)!;
       return {
         name: p.fullName,
         admissionNo: p.admissionNo,
-        section: tree.label(latest.classId),
-        ...countCells(tally(mine)),
+        section: tree.label(mine.classId),
+        ...countCells(mine.counts),
       };
     });
     if (onlyDefaulters) {
@@ -272,34 +286,40 @@ export class ReportsService {
 
   private async classSummary(ctx: Ctx): Promise<ReportTable> {
     const { from, to, until, label } = this.range(ctx);
-    const [sections, records, working] = await Promise.all([
+    const where = {
+      branchId: ctx.branch.id,
+      date: { gte: from, lte: to },
+      period: 0,
+      isCurrent: true,
+    };
+    // Counted by the database, as in studentPercentage.
+    const [sections, groups, days, working] = await Promise.all([
       this.academic.sectionsOf(ctx.organizationId, ctx.branch.id),
-      ctx.db.attendanceRecord.findMany({
-        where: {
-          branchId: ctx.branch.id,
-          date: { gte: from, lte: to },
-          period: 0,
-          isCurrent: true,
-        },
-        select: { classId: true, studentId: true, status: true, date: true },
+      ctx.db.attendanceRecord.groupBy({
+        by: ['classId', 'studentId', 'status'],
+        where,
+        _count: { _all: true },
       }),
+      ctx.db.attendanceRecord.groupBy({ by: ['classId', 'date'], where }),
       from <= until
         ? this.settings.workingDays(ctx.db, ctx.organizationId, ctx.branch.id, from, until)
         : Promise.resolve([] as string[]),
     ]);
     const rows = sections
       .map((s) => {
-        const mine = records.filter((r) => r.classId === s.id);
-        const students = new Set(mine.map((r) => r.studentId));
-        const perStudent = [...students].map((id) =>
-          percentage(tally(mine.filter((r) => r.studentId === id))),
-        );
+        const students = new Map<string, Counts>();
+        for (const g of groups.filter((g) => g.classId === s.id)) {
+          const counts = students.get(g.studentId) ?? emptyCounts();
+          counts[g.status] += g._count._all;
+          students.set(g.studentId, counts);
+        }
+        const perStudent = [...students.values()].map(percentage);
         const known = perStudent.filter((p): p is number => p !== null);
         return {
           section: s.name,
           students: students.size,
           workingDays: working.length,
-          markedDays: new Set(mine.map((r) => isoDay(r.date))).size,
+          markedDays: days.filter((d) => d.classId === s.id).length,
           average: known.length
             ? Math.round((known.reduce((a, b) => a + b, 0) / known.length) * 10) / 10
             : null,

@@ -19,7 +19,7 @@
  *   GET    /api/v1/exams/:id/marks?sectionId=          evaluation.marks.view   (a section's grid)
  *   PUT    /api/v1/exams/:id/marks                     evaluation.marks.enter  (save by hand)
  *   POST   /api/v1/exams/:id/marks/upload              evaluation.marks.import (CSV rows; dryRun = check)
- *   GET    /api/v1/exams/:id/results?sectionId=        evaluation.marks.view
+ *   GET    /api/v1/exams/:id/results?sectionId=&search=&page=   evaluation.marks.view
  *   GET    /api/v1/exams/:id/uploads                   evaluation.marks.view
  *   GET    /api/v1/marks-uploads/:id                   evaluation.marks.view
  *
@@ -88,7 +88,7 @@ import {
   UpdateGradingSchemeDto,
   YearOverviewQuery,
   ExamsQuery,
-  OptionalSectionQuery,
+  ResultsQuery,
   SaveMarksDto,
   SaveRemarksDto,
   SectionQuery,
@@ -313,10 +313,10 @@ export class EvaluationController {
   results(
     @OrganizationId() organizationId: string,
     @Param('id', ParseUUIDPipe) id: string,
-    @Query() query: OptionalSectionQuery,
+    @Query() query: ResultsQuery,
     @CurrentUser() user: CurrentUserType,
   ) {
-    return this.marks.results(organizationId, id, query.sectionId, user);
+    return this.marks.results(organizationId, id, query, user);
   }
 
   @Get('exams/:id/uploads')

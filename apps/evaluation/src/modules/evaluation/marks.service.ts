@@ -45,7 +45,7 @@ import type { CurrentUser } from '@app/common/current-user';
 import { assertCan, can, canSomewhere } from '@app/common/scope';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '@app/common/audit/audit.service';
-import { SaveMarksDto, UploadMarksDto } from './dto/evaluation.dto';
+import { ResultsQuery, SaveMarksDto, UploadMarksDto } from './dto/evaluation.dto';
 import { addInternalMarks } from './exam-parts';
 import { byRoll, participantsOf, type Participant } from './exam-scope';
 import { examContext, mayView, type ExamSubjectInfo } from './exams.service';
@@ -552,21 +552,24 @@ export class MarksService {
     );
   }
 
-  /** Results: totals, percentage, pass / fail, ranks in the section and the whole exam. */
+  /**
+   * Results: totals, percentage, pass / fail, ranks in the section and the whole exam. With
+   * `page`, only that page of the students: a browser needs seconds to draw thousands. The
+   * summary and the figures are always over every student shown, not over the page or the search.
+   */
   results(
     organizationId: string,
     examId: string,
-    sectionId: string | undefined,
+    { sectionId, search, page, pageSize = 100 }: ResultsQuery,
     actor: CurrentUser,
   ) {
     return this.prisma.forOrganization(organizationId, async (db) => {
       const ctx = await examContext(db, this.tenant, this.academic, organizationId, examId, actor);
       if (sectionId) this.sectionOf(ctx.sections, sectionId);
-      const shown = ctx.sections.filter(
-        (s) =>
-          (!sectionId || s.id === sectionId) &&
-          can(actor, 'evaluation.marks.view', { branchId: s.branchId }),
+      const visible = ctx.sections.filter((s) =>
+        can(actor, 'evaluation.marks.view', { branchId: s.branchId }),
       );
+      const shown = sectionId ? visible.filter((s) => s.id === sectionId) : visible;
       if (sectionId && shown.length === 0) {
         assertCan(actor, 'evaluation.marks.view', {
           branchId: this.sectionOf(ctx.sections, sectionId).branchId,
@@ -605,6 +608,11 @@ export class MarksService {
           /** subject id -> rank in that subject over the whole exam (ADR-0041). */
           subjectRanks: subjectRanks.get(r.studentId) ?? {},
         }));
+      const words = search?.trim().toLowerCase() ?? '';
+      const found = words
+        ? students.filter((s) => `${s.fullName} ${s.admissionNo}`.toLowerCase().includes(words))
+        : students;
+      const start = ((page ?? 1) - 1) * pageSize;
       const count = (result: string) => students.filter((s) => s.result === result).length;
       return {
         exam: {
@@ -618,6 +626,8 @@ export class MarksService {
         internalExams: ctx.internalExams,
         subjects,
         sections: shown,
+        /** Every section of the exam the user may see, for the list to choose from. */
+        visibleSections: visible,
         summary: {
           students: students.length,
           passed: count('PASS'),
@@ -631,7 +641,9 @@ export class MarksService {
         },
         /** Over everyone in the exam, whoever looks (ADR-0042). */
         classFigures: classFigures(rows),
-        students,
+        /** How many students the search found, on every page together. */
+        total: found.length,
+        students: page ? found.slice(start, start + pageSize) : found,
       };
     });
   }

@@ -139,11 +139,11 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
             },
             _count: { _all: true },
           });
+          const countsOf = new Map(ids.map((id) => [id, emptyCounts()]));
+          for (const r of records) countsOf.get(r.studentId)![r.status] = r._count._all;
           const low = students
             .map((s) => {
-              const counts = emptyCounts();
-              for (const r of records.filter((r) => r.studentId === s.id))
-                counts[r.status] = r._count._all;
+              const counts = countsOf.get(s.id)!;
               const days = Object.values(counts).reduce((a, b) => a + b, 0);
               return { student: s, pct: percentage(counts), days };
             })

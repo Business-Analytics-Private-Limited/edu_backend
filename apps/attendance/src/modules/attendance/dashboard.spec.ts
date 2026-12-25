@@ -328,8 +328,11 @@ describe('controllers', () => {
     };
     reports.build.mockResolvedValue(table as never);
     const res = { set: jest.fn() };
-    expect(await c.report(ORG, 'daily', {} as never, u, res as never)).toBe(table);
-    expect(await c.report(ORG, 'daily', { format: 'json' } as never, u, res as never)).toBe(table);
+    const json = { ...table, total: 1 };
+    expect(await c.report(ORG, 'daily', {} as never, u, res as never)).toEqual(json);
+    expect(
+      await c.report(ORG, 'daily', { format: 'json', page: 2 } as never, u, res as never),
+    ).toEqual({ ...json, rows: [], page: 2, pageSize: 100 });
     expect(res.set).not.toHaveBeenCalled();
     expect(
       await c.report(ORG, 'daily', { format: 'csv' } as never, u, res as never),

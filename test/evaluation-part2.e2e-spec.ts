@@ -348,6 +348,18 @@ describe('Evaluation, part 2', () => {
     expect(by.Dev).toMatchObject({ grade: 'B', gpa: 8 });
     expect(res.body.gradingScheme.name).toBe('Board grades');
 
+    // One page for the screen: the same order, the number found, the figures of everyone.
+    const page = await api()
+      .get(`/api/v1/exams/${ids.EXAM}/results?page=2&pageSize=1`)
+      .set(as(admin))
+      .expect(200);
+    expect(page.body.students).toEqual([res.body.students[1]]);
+    expect(page.body).toMatchObject({
+      total: res.body.students.length,
+      summary: res.body.summary,
+    });
+    await api().get(`/api/v1/exams/${ids.EXAM}/results?page=0`).set(as(admin)).expect(400);
+
     // The exam may use another scheme; the default can't be deleted while... it is unused here.
     await api()
       .patch(`/api/v1/exams/${ids.EXAM}`)

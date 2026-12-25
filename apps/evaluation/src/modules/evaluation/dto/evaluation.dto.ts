@@ -347,10 +347,32 @@ export class SectionQuery {
   sectionId: string;
 }
 
-export class OptionalSectionQuery {
+/** Results: one section or all; a search and one page of the students for the screen. */
+export class ResultsQuery {
   @IsOptional()
   @IsUUID()
   sectionId?: string;
+
+  /** Part of a name or an admission number. */
+  @IsOptional()
+  @IsString()
+  @Length(0, 100)
+  search?: string;
+
+  /** Only this page of the students (starting at 1). Without it, every student. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  /** Students per page (100 when not given). */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  pageSize?: number;
 }
 
 /** One cell of the marks grid. */

@@ -15,6 +15,17 @@ export interface ReportTable {
   rows: Record<string, Cell>[];
 }
 
+/**
+ * The rows of one page for the screen, with `total` = every row. A branch can have thousands of
+ * students: a browser needs seconds to draw them all. Without a page: every row.
+ */
+export function pageOf(table: ReportTable, page?: number, pageSize = 100) {
+  const total = table.rows.length;
+  if (!page) return { ...table, total };
+  const start = (page - 1) * pageSize;
+  return { ...table, rows: table.rows.slice(start, start + pageSize), total, page, pageSize };
+}
+
 export type ExportFormat = 'csv' | 'xlsx' | 'pdf';
 
 export const MIME: Record<ExportFormat, string> = {

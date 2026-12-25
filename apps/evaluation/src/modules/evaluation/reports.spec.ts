@@ -802,7 +802,7 @@ describe('EvaluationController', () => {
       ['grid', [ORG, 'e', { sectionId: SECTION_A }, u], 'grid', [ORG, 'e', SECTION_A, u]],
       ['saveMarks', [ORG, 'e', body, u], 'save', [ORG, 'e', body, u]],
       ['upload', [ORG, 'e', body, u], 'upload', [ORG, 'e', body, u]],
-      ['results', [ORG, 'e', {}, u], 'results', [ORG, 'e', undefined, u]],
+      ['results', [ORG, 'e', {}, u], 'results', [ORG, 'e', {}, u]],
       ['uploads', [ORG, 'e', u], 'listUploads', [ORG, 'e', u]],
       ['getUpload', [ORG, 'm', u], 'getUpload', [ORG, 'm', u]],
     ]);

@@ -37,7 +37,7 @@
 | GET | `/attendance/history?studentId=&date=&period=` | `attendance.record.view` |
 | GET | `/attendance/daily-summary?branchId=&date=` | `attendance.record.view` |
 | GET | `/attendance/section-report?classId=&from=&to=` | `attendance.report.view` |
-| GET | `/attendance/reports/:kind?…&format=csv\|xlsx\|pdf` | `attendance.report.view` (+ `.export` to download) |
+| GET | `/attendance/reports/:kind?…&format=csv\|xlsx\|pdf` | `attendance.report.view` (+ `.export` to download). JSON takes `page` and `pageSize` (100, at most 200) and gives `total`; downloads always have every row |
 | GET | `/students/:id/attendance?from=&to=` | `attendance.record.view` |
 | GET / PUT | `/attendance/settings?branchId=` | view: any staff user · change: `attendance.policy.update` |
 | GET / POST / PATCH / DELETE | `/attendance/periods`, `/attendance/shifts` | change: `attendance.calendar.update` |

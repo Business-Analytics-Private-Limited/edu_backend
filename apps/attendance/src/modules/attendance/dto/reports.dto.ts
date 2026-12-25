@@ -1,7 +1,8 @@
 /**
  * Filters for the attendance reports.
  */
-import { IsDateString, IsIn, IsOptional, IsUUID, Matches } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsDateString, IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min } from 'class-validator';
 
 export const REPORT_KINDS = [
   'daily',
@@ -41,6 +42,21 @@ export class ReportQuery {
   @IsOptional()
   @IsDateString({ strict: true })
   to?: string;
+
+  /** With json: only this page of the rows (starting at 1). Without it, every row. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  /** Rows per page (100 when not given). */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  pageSize?: number;
 
   /** json (default, for the screen), csv, xlsx or pdf (a download). */
   @IsOptional()

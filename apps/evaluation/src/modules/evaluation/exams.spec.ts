@@ -977,7 +977,7 @@ describe('MarksService: results', () => {
 
   it('gives totals, results, grades and ranks with ties, in rank order', async () => {
     const env = await marked();
-    const results = await env.marks.results(ORG, env.examId, undefined, admin);
+    const results = await env.marks.results(ORG, env.examId, {}, admin);
     expect(
       results.students.map((s) => [
         s.fullName,
@@ -1012,15 +1012,33 @@ describe('MarksService: results', () => {
 
   it('shows only the sections the user may see, or one section', async () => {
     const env = await marked();
-    expect((await env.marks.results(ORG, env.examId, undefined, mainAdmin)).students).toHaveLength(
-      3,
-    );
+    expect((await env.marks.results(ORG, env.examId, {}, mainAdmin)).students).toHaveLength(3);
     expect(
-      (await env.marks.results(ORG, env.examId, SECTION_B, admin)).students.map((s) => s.fullName),
+      (await env.marks.results(ORG, env.examId, { sectionId: SECTION_B }, admin)).students.map(
+        (s) => s.fullName,
+      ),
     ).toEqual(['Anil']);
-    await expect(env.marks.results(ORG, env.examId, OTHER_SECTION, mainAdmin)).rejects.toThrow(
-      ForbiddenException,
-    );
+    await expect(
+      env.marks.results(ORG, env.examId, { sectionId: OTHER_SECTION }, mainAdmin),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('gives one page of the students, or those a search finds, with the figures of everyone', async () => {
+    const env = await marked();
+    const all = await env.marks.results(ORG, env.examId, {}, mainAdmin);
+    const page = await env.marks.results(ORG, env.examId, { page: 2, pageSize: 2 }, mainAdmin);
+    expect(page.students).toEqual(all.students.slice(2));
+    expect(page).toMatchObject({ total: 3, summary: all.summary, classFigures: all.classFigures });
+    const { fullName, admissionNo } = all.students[1];
+    for (const search of [fullName.toUpperCase(), ` ${admissionNo} `]) {
+      const found = await env.marks.results(ORG, env.examId, { search, page: 1 }, mainAdmin);
+      expect(found.students).toEqual([all.students[1]]);
+      expect(found).toMatchObject({ total: 1, summary: all.summary });
+    }
+    // One section is shown; the list to choose from keeps the others the user may see.
+    const one = await env.marks.results(ORG, env.examId, { sectionId: SECTION_B }, mainAdmin);
+    expect(one.sections.map((s) => s.id)).toEqual([SECTION_B]);
+    expect(one.visibleSections).toEqual(all.sections);
   });
 });
 
@@ -1134,7 +1152,7 @@ describe('Intermediate exams: patterns, negative marks, no pass marks, subject r
       ['MAT -101 is below the lowest possible mark of -100'],
     ]);
 
-    const results = await env.marks.results(ORG, env.examId, undefined, admin);
+    const results = await env.marks.results(ORG, env.examId, {}, admin);
     expect(
       results.students.map((s) => [
         s.admissionNo,

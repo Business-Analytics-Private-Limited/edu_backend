@@ -40,7 +40,7 @@
 | GET | `/exams/:id/marks?sectionId=` | `evaluation.marks.view` at the section's branch |
 | PUT | `/exams/:id/marks` | `evaluation.marks.enter`: `{ sectionId, entries: [{ studentId, subjectId, status: PRESENT\|ABSENT\|EXEMPT\|CLEAR, marks? }] }` |
 | POST | `/exams/:id/marks/upload` | `evaluation.marks.import`: `{ dryRun?, fileName?, rows: [{ heading: value }] }` → counts, rows left out with reasons, `upload` (MKS-0001) |
-| GET | `/exams/:id/results?sectionId=` | `evaluation.marks.view` |
+| GET | `/exams/:id/results?sectionId=&search=&page=&pageSize=` | `evaluation.marks.view`. With `page`, only that page of the students (100, at most 200); `total` = students found, `visibleSections` = every section to choose from. The summary, ranks and class figures never depend on the page or the search |
 | GET | `/exams/:id/uploads`, `/marks-uploads/:id` | `evaluation.marks.view` |
 
 ## Rules (tested in `test/evaluation.e2e-spec.ts`)

@@ -12,7 +12,7 @@ import { academicWorld, SECTION_A, SECTION_B, YEAR } from '@app/common/testing/a
 import { BRANCH, fake, fakePrisma, ORG, OTHER_BRANCH, staff } from '@app/common/testing/fakes';
 import { memoryDb, schemaOf } from '@app/common/testing/memory-db';
 import { AttendanceSettingsService } from './attendance-settings.service';
-import { exportTable, MIME, toCsv, type ReportTable } from './report-export';
+import { exportTable, MIME, pageOf, toCsv, type ReportTable } from './report-export';
 import { ReportsService } from './reports.service';
 import { parseDay } from './working-days';
 
@@ -205,6 +205,29 @@ describe('ReportsService', () => {
     ]);
   });
 
+  it('shows a student who changed section once, in the section of their latest day', async () => {
+    const { db, reports } = setup();
+    const [first] = await db.attendanceRecord.findMany({ where: { studentId: 'anil' } });
+    await db.attendanceRecord.create({
+      data: {
+        ...first,
+        id: undefined,
+        classId: SECTION_A,
+        date: parseDay('2026-12-01'),
+        status: 'PRESENT',
+      },
+    });
+    const table = await reports.build(
+      ORG,
+      'student-percentage',
+      { branchId: BRANCH } as never,
+      viewer,
+    );
+    const anil = table.rows.filter((r) => r.name === 'Anil');
+    expect(anil).toHaveLength(1);
+    expect(anil[0]).toMatchObject({ section: expect.stringContaining('B'), percentage: 75 });
+  });
+
   it('sums up each section of a branch', async () => {
     const { reports } = setup();
     const t = await reports.build(
@@ -307,6 +330,16 @@ describe('report-export', () => {
       { key: 'n', label: 'N' },
     ],
   ): ReportTable => ({ title: 'Staff attendance', subtitle: 'Main', columns, rows });
+
+  it('gives the rows of one page, or every row without a page', () => {
+    const all = table([1, 2, 3, 4, 5].map((n) => ({ name: 'A', n })));
+    const numbers = (t: { rows: ReportTable['rows'] }) => t.rows.map((r) => r.n);
+    expect(numbers(pageOf(all))).toEqual([1, 2, 3, 4, 5]);
+    expect(pageOf(all, 2, 2)).toMatchObject({ total: 5, page: 2, pageSize: 2 });
+    expect(numbers(pageOf(all, 2, 2))).toEqual([3, 4]);
+    expect(numbers(pageOf(all, 3, 2))).toEqual([5]);
+    expect(numbers(pageOf(all, 4, 2))).toEqual([]);
+  });
 
   it('writes CSV with a BOM, quotes and formula-safe cells', () => {
     const csv = toCsv(

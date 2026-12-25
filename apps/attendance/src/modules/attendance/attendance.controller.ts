@@ -48,7 +48,7 @@ import {
   SectionReportQuery,
 } from './dto/attendance.dto';
 import { REPORT_KINDS, ReportKind, ReportQuery } from './dto/reports.dto';
-import { exportTable, MIME } from './report-export';
+import { exportTable, MIME, pageOf } from './report-export';
 import { ReportsService } from './reports.service';
 
 @ApiTags('Attendance')
@@ -154,7 +154,7 @@ export class AttendanceController {
       throw new BadRequestException(`Unknown report "${kind}" (${REPORT_KINDS.join(', ')})`);
     }
     const table = await this.reports.build(organizationId, kind as ReportKind, query, user);
-    if (!query.format || query.format === 'json') return table;
+    if (!query.format || query.format === 'json') return pageOf(table, query.page, query.pageSize);
     const file = await exportTable(table, query.format);
     res.set({
       'Content-Type': MIME[query.format],
